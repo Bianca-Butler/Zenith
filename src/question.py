@@ -38,7 +38,6 @@ class Question:
         return normAnswer in self._acceptedAnswers # Return True if the normalized answer exists; otherwise, return False.
 
     # Rarity Lookup
-    
     def getAnswerRarity(self, answer: str) -> str | None:
         normAnswer = self._normalizeAnswer(answer)
         return self._acceptedAnswers.get(normAnswer) # Use get() to return None for unrecognized answers instead of raising a KeyError.
