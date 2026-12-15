@@ -98,7 +98,7 @@ Zenith/
 - [x] Phase 1 - Project Planning
 - [x] Phase 2 - Technical Planning
 - [x] Phase 3 - Project Setup and Initialization
-- [ ] Core Game Development
+- [ ] Core Game Development(In Progress...)
 - [ ] Command-Line Prototype
 - [ ] Web Application Development
 - [ ] User Interface Design
