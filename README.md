@@ -107,8 +107,8 @@ Zenith/
 
 ## Project Status
 
-Zenith is currently in the project setup and initialization stage.
+Zenith is currently in the core game development stage. The foundational Python components, including the question model, game configuration, player progression, and question bank, have been implemented and tested.
 
-Development will begin with the core Python game logic and a functional command-line prototype before transitioning to a browser-based implementation.
+Development is now focused on implementing the core game controller and creating a functional command-line prototype before transitioning to a browser-based implementation.
 
 This repository will be updated throughout the development process.
