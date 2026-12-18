@@ -52,19 +52,19 @@ class Game:
 
     # Process a submitted answer and return gameplay feedback.
     def submitAnswer(self, answer: str, responseTime: float) -> dict:
-        currentQuestion: Question = self.getCurrentQuestion()
+        currentQuestion: Question | None = self.getCurrentQuestion()
         if currentQuestion is None: # Prevent submissions when no active question exists.
             return {"accepted": False, "message": "No active question."}
 
+        # Retrieve the answer's rarity classification if recognized.
+        rarity: str | None = currentQuestion.getAnswerRarity(answer)
+
         # Allow another attempt when the submitted answer is unrecognized.
-        if not currentQuestion.isAcceptedAnswer(answer): 
+        if rarity is None: 
             return {"accepted": False, "message": "Answer not recognized. Try again."}
 
-        # Retrieve the rarity classification of the accepted answer.
-        rarity: str = currentQuestion.getAnswerRarity(answer)
-
         # Determine the corresponding elevation reward in meters.
-        meters = RARITY_REWARDS[rarity]
+        meters: int = RARITY_REWARDS[rarity]
 
         # Store the player's elevation before applying the reward.
         previousElevation: int = self._player.getElevation()
@@ -76,6 +76,9 @@ class Game:
         # Calculate the actual elevation gained after applying the summit cap.
         actualGain: int = updatedElevation - previousElevation
 
+        # Advance after an accepted answer.
+        self._nextQuestion()
+
         # Return successful submission feedback for the user interface.
         return {
             "accepted": True,
@@ -84,3 +87,41 @@ class Game:
             "meters": actualGain,
             "elevation": updatedElevation
         }
+
+    # Skip the current question without awarding elevation.
+    def skipQuestion(self, responseTime: float) -> dict:
+        currentQuestion: Question | None = self.getCurrentQuestion()
+
+        if currentQuestion is None:
+            return {"skipped": False, "message": "No active question."}
+
+        # Advance without awarding elevation.
+        self._nextQuestion()
+
+        # Return skip feedback while preserving the player's current elevation.
+        return {
+            "skipped": True,
+            "message": "Question skipped.",
+            "rarity": None,
+            "meters": 0,
+            "elevation": self._player.getElevation()
+        }
+
+    # Advance the expedition to the next question.
+    def _nextQuestion(self) -> None:
+        self._currentQuestionIndex += 1
+        if self.isGameOver(): # End the expedition if a completion condition has been reached.
+            self._endGame()
+
+
+    # Determine whether the player has reached the mountain's summit.
+    def isSummitReached(self) -> bool:
+        return self._player.getElevation() >= self._mountainHeight
+
+    # Determine whether the expedition has reached a completion condition.
+    def isGameOver(self) -> bool:
+        return self.isSummitReached() or self._currentQuestionIndex >= self._maxQuestions
+
+    # Mark the expedition as finished to prevent further gameplay.
+    def _endGame(self) -> None:
+        self._isFinished = True
