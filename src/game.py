@@ -125,3 +125,8 @@ class Game:
     # Mark the expedition as finished to prevent further gameplay.
     def _endGame(self) -> None:
         self._isFinished = True
+
+
+# Return the player's current elevation.
+    def getPlayerElevation(self) -> int:
+        return self._player.getElevation()
