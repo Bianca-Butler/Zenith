@@ -107,8 +107,10 @@ Zenith/
 
 ## Project Status
 
-Zenith is currently in the core game development stage. The foundational Python components, including the question model, game configuration, player progression, and question bank, have been implemented and tested.
+Zenith is currently in the core game development stage.
 
-Development is now focused on implementing the core game controller and creating a functional command-line prototype before transitioning to a browser-based implementation.
+A functional command-line prototype has been completed in Python, featuring rarity-based elevation rewards, answer validation, question skipping, expedition results, and replay functionality.
+
+Development will continue with expedition statistics, JSON-based question management, and integration testing before transitioning to a browser-based implementation.
 
 This repository will be updated throughout the development process.
