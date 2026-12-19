@@ -5,6 +5,7 @@ from src.game import Game
 from src.question import Question
 from src.question_bank import QuestionBank
 from src.config import MAX_QUESTIONS, MOUNTAIN_HEIGHT
+import time
 
 def createQuestionBank() -> QuestionBank:
 
@@ -351,8 +352,30 @@ def displayResults(game: Game) -> None:
 
     finalElevation = game.getPlayerElevation()
     percentageClimbed = (finalElevation / MOUNTAIN_HEIGHT) * 100
+
+    # Retrieve expedition statistics and rarity breakdown.
+    results = game.getResults()
+    questionsAnswered = results.getQuestionsAnswered()
+    questionsSkipped = results.getQuestionsSkipped()
+    averageResponseTime = results.getAverageResponseTime()
+    rarityBreakdown = results.getRarityBreakdown()
+
     print(f"Final elevation: {finalElevation} / {MOUNTAIN_HEIGHT} m")
     print(f"Mountain climbed: {percentageClimbed:.2f}%")
+
+    # Display expedition performance statistics.
+    print()
+    print(f"Questions answered: {questionsAnswered}")
+    print(f"Questions skipped: {questionsSkipped}")
+    print(f"Average response time: {averageResponseTime:.2f} seconds")
+
+    # Display the number of accepted answers for each rarity.
+    print()
+    print("Rarity Breakdown")
+    print("-" * 35)
+    for rarity, count in rarityBreakdown.items():
+        label = rarity + ":"
+        print(f"{label:<14}{count}")
     print("=" * 35)
 
 # Prompt the player to start another expedition.
@@ -375,11 +398,18 @@ def main() -> None:
     # Allow the player to participate in multiple expeditions.
     while True:
         game.startGame()
+        previousQuestionNumber = 0 # Tracks the previously displayed question
+        startTime = 0.0 # Stores the question's starting timestamp
 
         # Continue the expedition until a completion condition is reached.
         while not game.isGameOver():
             currentQuestion = game.getCurrentQuestion()
             currentQuestionNumber = game.getQuestionNumber()
+
+            # Start the response timer only when a new question is displayed.
+            if currentQuestionNumber != previousQuestionNumber:
+                startTime = time.perf_counter()
+                previousQuestionNumber = currentQuestionNumber
 
             # Display the current question and category.
             print("=" * 35)
@@ -392,11 +422,14 @@ def main() -> None:
             # Collect the player's response.
             answer = input("Enter your answer: ")
 
+            # Calculate the elapsed time since the question was first displayed.
+            responseTime = time.perf_counter() - startTime
+
             # Process a skipped question or submitted answer.
             if answer.strip().lower() == "skip":
-                feedback = game.skipQuestion(0.0)
+                feedback = game.skipQuestion(responseTime)
             else:
-                feedback = game.submitAnswer(answer, 0.0)
+                feedback = game.submitAnswer(answer, responseTime)
 
             # Allow another attempt for unrecognized answers.
             if feedback.get("accepted") is False:
