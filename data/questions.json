@@ -1,1 +1,122 @@
-[]
+[
+    {
+        "questionID": 1,
+        "questionText": "Name a country in Europe.",
+        "category": "Geography",
+        "acceptedAnswers": {
+            "Common": ["france", "germany", "italy"],
+            "Uncommon": ["portugal", "norway", "sweden"],
+            "Rare": ["estonia", "latvia", "lithuania"],
+            "Epic": ["andorra", "liechtenstein", "monaco"],
+            "Legendary": ["san marino", "vatican city", "luxembourg"]
+        }
+    },
+        {
+        "questionID": 2,
+        "questionText": "Name a musical instrument.",
+        "category": "Music",
+        "acceptedAnswers": {
+            "Common": ["guitar", "piano", "drums"],
+            "Uncommon": ["violin", "flute", "trumpet"],
+            "Rare": ["cello", "clarinet", "saxophone"],
+            "Epic": ["oboe", "bassoon", "mandolin"],
+            "Legendary": ["theremin", "hurdy-gurdy", "otamatone"]
+        }
+    },
+    {
+        "questionID": 3,
+        "questionText": "Name a chemical element.",
+        "category": "Science",
+        "acceptedAnswers": {
+            "Common": ["oxygen", "hydrogen", "carbon"],
+            "Uncommon": ["gold", "silver", "iron"],
+            "Rare": ["neon", "titanium", "magnesium"],
+            "Epic": ["tungsten", "xenon", "bismuth"],
+            "Legendary": ["astatine", "oganesson", "rutherfordium"]
+        }
+    },
+    {
+        "questionID": 4,
+        "questionText": "Name an animal that lives in the ocean.",
+        "category": "Animals",
+        "acceptedAnswers": {
+            "Common": ["shark", "dolphin", "whale"],
+            "Uncommon": ["octopus", "jellyfish", "sea turtle"],
+            "Rare": ["stingray", "seahorse", "barracuda"],
+            "Epic": ["anglerfish", "narwhal", "manta ray"],
+            "Legendary": ["goblin shark", "vampire squid", "dumbo octopus"]
+        }
+    },
+    {
+        "questionID": 5,
+        "questionText": "Name an Olympic sport.",
+        "category": "Sports",
+        "acceptedAnswers": {
+            "Common": ["basketball", "swimming", "gymnastics"],
+            "Uncommon": ["tennis", "boxing", "volleyball"],
+            "Rare": ["archery", "fencing", "rowing"],
+            "Epic": ["badminton", "taekwondo", "water polo"],
+            "Legendary": ["modern pentathlon", "trampoline gymnastics", "canoe slalom"]
+        }
+    },
+    {
+        "questionID": 6,
+        "questionText": "Name a fruit.",
+        "category": "Food",
+        "acceptedAnswers": {
+            "Common": ["apple", "banana", "orange"],
+            "Uncommon": ["strawberry", "grape", "watermelon"],
+            "Rare": ["pineapple", "kiwi", "mango"],
+            "Epic": ["dragon fruit", "passion fruit", "pomegranate"],
+            "Legendary": ["rambutan", "mangosteen", "durian"]
+        }
+    },
+    {
+        "questionID": 7,
+        "questionText": "Name a programming language.",
+        "category": "Technology",
+        "acceptedAnswers": {
+            "Common": ["python", "java", "javascript"],
+            "Uncommon": ["c++", "c", "c#"],
+            "Rare": ["ruby", "swift", "php"],
+            "Epic": ["rust", "kotlin", "lua"],
+            "Legendary": ["gdscript", "haskell", "tranquility"]
+        }
+    },
+    {
+        "questionID": 8,
+        "questionText": "Name a planet in our solar system.",
+        "category": "Astronomy",
+        "acceptedAnswers": {
+            "Common": ["earth", "mars"],
+            "Uncommon": ["jupiter", "saturn"],
+            "Rare": ["venus", "mercury"],
+            "Epic": ["neptune"],
+            "Legendary": ["uranus"]
+        }
+    },
+    {
+        "questionID": 9,
+        "questionText": "Name a U.S. state.",
+        "category": "Geography",
+        "acceptedAnswers": {
+            "Common": ["california", "texas", "florida"],
+            "Uncommon": ["new york", "pennsylvania", "georgia"],
+            "Rare": ["maryland", "colorado", "oregon"],
+            "Epic": ["vermont", "montana", "rhode island"],
+            "Legendary": ["wyoming", "north dakota", "delaware"]
+        }
+    },
+    {
+        "questionID": 10,
+        "questionText": "Name a species of bird.",
+        "category": "Animals",
+        "acceptedAnswers": {
+            "Common": ["bald eagle", "american robin", "house sparrow"],
+            "Uncommon": ["northern cardinal", "blue jay", "barn owl"],
+            "Rare": ["peregrine falcon", "golden eagle", "snowy owl"],
+            "Epic": ["atlantic puffin", "shoebill", "secretarybird"],
+            "Legendary": ["kakapo", "harpy eagle", "philippine eagle"]
+        }
+    }
+]
