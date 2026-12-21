@@ -10,7 +10,7 @@ from src.game_results import GameResults
 # Coordinates gameplay and manages the state of an expedition.
 class Game:
 
-    def __init__(self, questionBank: QuestionBank):
+    def __init__(self, questionBank: QuestionBank) -> None:
         self._questionBank = questionBank # Store a reference to the supplied question bank.
         self._player = Player() # Create a new Player object for the expedition.
         self._results = GameResults() # Create a new GameResults object to track expedition statistics.
@@ -34,16 +34,13 @@ class Game:
         self._currentQuestionIndex = 0
         self._isFinished = False
 
-
-
-
     # Retrieve the current Question object if an active question exists.
     def getCurrentQuestion(self) -> Question | None:
         if (
             self._isFinished 
             or self._currentQuestionIndex < 0 
             or self._currentQuestionIndex >= len(self._questions)
-            ):
+        ):
             return None
 
         return self._questions[self._currentQuestionIndex]
@@ -82,7 +79,13 @@ class Game:
         actualGain: int = updatedElevation - previousElevation
 
         # Record the accepted answer and its associated expedition data.
-        self._results.recordAnswer(currentQuestion.getQuestionID(), answer, rarity, actualGain, responseTime)
+        self._results.recordAnswer(
+            currentQuestion.getQuestionID(), 
+            answer, 
+            rarity, 
+            actualGain, 
+            responseTime
+        )
 
         # Advance after an accepted answer.
         self._nextQuestion()
@@ -124,7 +127,6 @@ class Game:
         if self.isGameOver(): # End the expedition if a completion condition has been reached.
             self._endGame()
 
-
     # Determine whether the player has reached the mountain's summit.
     def isSummitReached(self) -> bool:
         return self._player.getElevation() >= self._mountainHeight
@@ -136,7 +138,6 @@ class Game:
     # Mark the expedition as finished to prevent further gameplay.
     def _endGame(self) -> None:
         self._isFinished = True
-
 
     # Return the player's current elevation.
     def getPlayerElevation(self) -> int:

@@ -10,7 +10,15 @@ class GameResults:
         self._answerHistory: list[dict] = []
 
     # Record an accepted answer and its associated gameplay data.
-    def recordAnswer(self, questionID: int, answer: str, rarity: str, meters: int, responseTime: float) -> None:
+    def recordAnswer(
+            self, 
+            questionID: int, 
+            answer: str, 
+            rarity: str, 
+            meters: int, 
+            responseTime: float
+        ) -> None:
+
         record = {
             "questionID": questionID,
             "answer": answer,
@@ -35,7 +43,6 @@ class GameResults:
 
         self._answerHistory.append(record)
 
-
     # Return a defensive copy of the expedition's answer history.
     def getAnswerHistory(self) -> list[dict]:
         history = []
@@ -48,7 +55,7 @@ class GameResults:
     def getQuestionsAnswered(self) -> int:
         count = 0
         for record in self._answerHistory:
-            if record["skipped"] is False:
+            if not record["skipped"]:
                 count += 1
 
         return count
@@ -59,7 +66,7 @@ class GameResults:
 
     # Return the average response time in seconds.
     def getAverageResponseTime(self) -> float:
-        if self._answerHistory == []:
+        if not self._answerHistory:
             return 0.0
 
         totalTime = 0.0
@@ -75,7 +82,7 @@ class GameResults:
             breakdown[rarity] = 0
 
         for record in self._answerHistory:
-            if record["skipped"] == False:
+            if not record["skipped"]:
                 rarity = record["rarity"]
                 breakdown[rarity] += 1
 

@@ -7,7 +7,7 @@ from src.config import STARTING_ELEVATION
 class Player:
 
     # Initialize the player at the configured starting elevation.
-    def __init__(self):
+    def __init__(self) -> None:
         self._elevation = STARTING_ELEVATION
 
     # Getter
