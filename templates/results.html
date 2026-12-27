@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zenith - Expedition Results</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    {% if summitReached %}
+        <h1>Summit Reached!</h1>
+    {% else %}
+        <h1>Expedition Complete!</h1>
+    {% endif %}
+    <p>Final Elevation: {{ elevation }} / {{ mountainHeight }} m</p>
+    <section id="statistics">
+        <h2>Expedition Statistics</h2>
+        <dl>
+            <dt>Questions Answered</dt>
+            <dd>{{ questionsAnswered }}</dd>
+
+            <dt>Questions Unanswered</dt>
+            <dd>{{ questionsUnanswered }}</dd>
+
+            <dt>Average Response Time</dt>
+            <dd>{{ averageResponseTime }} seconds</dd>
+        </dl>
+    </section>
+    <section id="rarityStatistics">
+        <h2>Rarity Breakdown</h2>
+        <dl>
+            {% for rarity, count in rarityCounts.items() %}
+                <dt>{{ rarity }}</dt>
+                <dd>{{ count }}</dd>
+            {% endfor %}
+        </dl>
+    </section>
+    <form action="/start" method="POST">
+        <button type="submit">Restart Expedition</button>
+    </form>
+</body>
+</html>

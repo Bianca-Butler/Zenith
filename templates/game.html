@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zenith - Expedition</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/game.js') }}" defer></script>
+</head>
+
+<body>
+    <h1>Question {{ questionNumber }} of {{ maxQuestions }}</h1>
+    <h2>{{ questionText }}</h2>
+    <p>Time Remaining: <span id="timer">{{ timeRemaining }}</span> seconds</p>
+    <p>Elevation: <span id="elevation">{{ elevation }}</span> / <span id="mountainHeight">{{ mountainHeight }}</span> m</p>
+    <form action="/submit" method="POST">
+        <label for="answer">Your Answer: </label>
+        <input type="text" id="answer" name="answer" placeholder="Enter your answer">
+        <button type="submit">Submit Answer</button>
+    </form>
+    <form action="/skip" method="POST">
+        <button type="submit">Skip Question</button>
+    </form>
+    <div id="feedback">
+        {% if message %}
+            <p>{{ message }}</p>
+            {% if accepted %}
+                <p>Answer: {{ answer }}</p>
+                <p>Rarity: {{ rarity }}</p>
+                <p>Elevation gained: {{ meters }} m</p>
+            {% endif %}
+        {% endif %}
+    </div>
+</body>
+</html>
