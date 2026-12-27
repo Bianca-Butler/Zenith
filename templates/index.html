@@ -13,12 +13,15 @@
     <p>Climb the mountain by answering trivia questions. The rarer your answer, the higher you climb.</p>
     <h2>How to Play</h2>
     <ul>
-        <li>Answer up to 10 trivia questions.</li>
-        <li>You have 30 seconds to answer each question.</li>
+        <li>Answer up to {{ maxQuestions }} trivia questions.</li>
+        <li>You have {{ questionTimeLimit }} seconds to answer each question.</li>
         <li>Rarer answers earn more elevation.</li>
         <li>Unanswered questions earn no elevation.</li>
-        <li>Reach 2,500 meters to conquer the summit.</li>
+        <li>Reach {{ "{:,}".format(mountainHeight) }} meters to conquer the summit.</li>
     </ul>
-    <button type="button">Start Expedition</button>
+    <form action="/start" method="POST"> 
+        <button type="submit">Start Expedition</button>
+    </form>
+
 </body>
 </html>

@@ -1,10 +1,19 @@
+import os
+import secrets
 import unittest
+from unittest.mock import patch
 
-from flask import render_template
+from flask import render_template, session
 
-from app import app
+from src.game import Game
+from src.question_bank import QuestionBank
+from src.config import MAX_QUESTIONS, MOUNTAIN_HEIGHT, QUESTION_TIME_LIMIT, STARTING_ELEVATION
 
-
+# Provide a temporary secret key for automated testing.
+with patch.dict(os.environ, {
+    "ZENITH_SECRET_KEY": secrets.token_hex(32)
+}):
+    from app import app, activeGames, getActiveGame, questionBank
 class TestFlaskApplication(unittest.TestCase):
 
     def setUp(self):
@@ -391,6 +400,388 @@ class TestStaticFiles(unittest.TestCase):
                 ("text/javascript", "application/javascript")
             )
 
+class TestGameStateManagement(unittest.TestCase):
+
+    def setUp(self):
+        self.originalTesting = app.testing
+        app.testing = True
+
+        self.addCleanup(
+            setattr,
+            app,
+            "testing",
+            self.originalTesting
+        )
+
+        # Isolate the active games dictionary for each test.
+        self.gamesPatch = patch.dict(activeGames, {}, clear=True)
+        self.gamesPatch.start()
+        self.addCleanup(self.gamesPatch.stop)
+
+        # Create a shared question bank and independent game instances.
+        self.questionBank = QuestionBank()
+        self.gameA = Game(self.questionBank)
+        self.gameB = Game(self.questionBank)
+
+        self.gameIDA = "A100"
+        self.gameIDB = "B200"
+
+    def test_missing_session_identifier(self):
+        with app.test_request_context("/"):
+            result = getActiveGame()
+
+            self.assertIsNone(result)
+
+    def test_unknown_expedition_identifier(self):
+        with app.test_request_context("/"):
+            session["gameID"] = "UNKNOWN"
+
+            result = getActiveGame()
+
+            self.assertIsNone(result)
+
+    def test_valid_expedition_identifier(self):
+        activeGames[self.gameIDA] = self.gameA
+
+        with app.test_request_context("/"):
+            session["gameID"] = self.gameIDA
+
+            result = getActiveGame()
+
+            self.assertIs(result, self.gameA)
+
+    def test_multiple_active_expeditions(self):
+        activeGames[self.gameIDA] = self.gameA
+        activeGames[self.gameIDB] = self.gameB
+
+        with app.test_request_context("/"):
+            session["gameID"] = self.gameIDB
+
+            result = getActiveGame()
+
+            self.assertIs(result, self.gameB)
+            self.assertIsNot(result, self.gameA)
+
+    def test_independent_browser_sessions(self):
+        activeGames[self.gameIDA] = self.gameA
+        activeGames[self.gameIDB] = self.gameB
+
+        clientA = app.test_client()
+        clientB = app.test_client()
+
+        with clientA.session_transaction() as browserSession:
+            browserSession["gameID"] = self.gameIDA
+
+        with clientB.session_transaction() as browserSession:
+            browserSession["gameID"] = self.gameIDB
+
+        with clientA:
+            clientA.get("/")
+            resultA = getActiveGame()
+
+        with clientB:
+            clientB.get("/")
+            resultB = getActiveGame()
+
+        self.assertIs(resultA, self.gameA)
+        self.assertIs(resultB, self.gameB)
+        self.assertIsNot(resultA, resultB)
+
+    def test_removed_expedition(self):
+        activeGames[self.gameIDA] = self.gameA
+
+        with app.test_request_context("/"):
+            session["gameID"] = self.gameIDA
+
+            self.assertIs(getActiveGame(), self.gameA)
+
+            del activeGames[self.gameIDA]
+
+            self.assertIsNone(getActiveGame())
+
+class TestGameplayIntegration(unittest.TestCase):
+
+    def setUp(self):
+        self.originalTesting = app.testing
+        app.testing = True
+
+        self.addCleanup(
+            setattr,
+            app,
+            "testing",
+            self.originalTesting
+        )
+
+        self.gamesPatch = patch.dict(activeGames, {}, clear=True)
+        self.gamesPatch.start()
+        self.addCleanup(self.gamesPatch.stop)
+
+        self.client = app.test_client()
+
+    def test_question_bank_loaded(self):
+        self.assertIsInstance(questionBank, QuestionBank)
+        self.assertGreaterEqual(
+            questionBank.getQuestionCount(),
+            MAX_QUESTIONS
+        )
+
+    def test_homepage_configuration_values(self):
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertIn(
+            f"Answer up to {MAX_QUESTIONS} trivia questions.",
+            html
+        )
+        self.assertIn(
+            f"You have {QUESTION_TIME_LIMIT} seconds",
+            html
+        )
+        self.assertIn(
+            f"Reach {MOUNTAIN_HEIGHT:,} meters",
+            html
+        )
+
+    def test_homepage_start_form(self):
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertIn('<form action="/start" method="POST">', html)
+        self.assertIn(
+            '<button type="submit">Start Expedition</button>',
+            html
+        )
+
+    def test_start_expedition_redirect(self):
+        response = self.client.post("/start")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/game")
+
+    def test_start_expedition_rejects_get(self):
+        response = self.client.get("/start")
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_start_expedition_creates_game(self):
+        self.client.post("/start")
+
+        self.assertEqual(len(activeGames), 1)
+
+        game = next(iter(activeGames.values()))
+
+        self.assertIsInstance(game, Game)
+
+    def test_start_expedition_creates_session(self):
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            self.assertIn("gameID", browserSession)
+            self.assertIsInstance(browserSession["gameID"], str)
+            self.assertIn(browserSession["gameID"], activeGames)
+
+    def test_new_expedition_initial_state(self):
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            gameID = browserSession["gameID"]
+
+        game = activeGames[gameID]
+
+        self.assertEqual(game.getQuestionNumber(), 1)
+        self.assertEqual(
+            game.getPlayerElevation(),
+            STARTING_ELEVATION
+        )
+        self.assertFalse(game.isGameOver())
+        self.assertFalse(game.isSummitReached())
+        self.assertIsNotNone(game.getCurrentQuestion())
+        self.assertEqual(game.getResults().getAnswerHistory(), [])
+
+    def test_game_without_session_redirects_home(self):
+        response = self.client.get("/game")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+
+    def test_game_with_unknown_identifier_redirects_home(self):
+        with self.client.session_transaction() as browserSession:
+            browserSession["gameID"] = "UNKNOWN"
+
+        response = self.client.get("/game")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+
+    def test_game_without_current_question_redirects_home(self):
+        activeGames["TEST"] = Game(questionBank)
+
+        with self.client.session_transaction() as browserSession:
+            browserSession["gameID"] = "TEST"
+
+        response = self.client.get("/game")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+
+    def test_game_route_rejects_post(self):
+        response = self.client.post("/game")
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_start_expedition_displays_gameplay_page(self):
+        response = self.client.post(
+            "/start",
+            follow_redirects=True
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.request.path, "/game")
+
+        html = response.get_data(as_text=True)
+
+        self.assertIn("Zenith - Expedition", html)
+        self.assertIn("Submit Answer", html)
+        self.assertIn("Skip Question", html)
+
+    def test_game_displays_current_question(self):
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            game = activeGames[browserSession["gameID"]]
+
+        response = self.client.get("/game")
+        html = response.get_data(as_text=True)
+
+        self.assertIn(
+            f"Question 1 of {MAX_QUESTIONS}",
+            html
+        )
+        self.assertIn(
+            game.getCurrentQuestion().getQuestionText(),
+            html
+        )
+
+    def test_game_displays_initial_timer(self):
+        response = self.client.post(
+            "/start",
+            follow_redirects=True
+        )
+
+        html = response.get_data(as_text=True)
+
+        self.assertIn(
+            f'<span id="timer">{QUESTION_TIME_LIMIT}</span>',
+            html
+        )
+
+    def test_game_displays_initial_elevation(self):
+        response = self.client.post(
+            "/start",
+            follow_redirects=True
+        )
+
+        html = response.get_data(as_text=True)
+
+        self.assertIn(
+            f'<span id="elevation">{STARTING_ELEVATION}</span>',
+            html
+        )
+        self.assertIn(
+            f'<span id="mountainHeight">{MOUNTAIN_HEIGHT}</span>',
+            html
+        )
+
+    def test_refresh_preserves_active_game(self):
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            originalID = browserSession["gameID"]
+
+        originalGame = activeGames[originalID]
+
+        self.client.get("/game")
+        self.client.get("/game")
+
+        with self.client.session_transaction() as browserSession:
+            refreshedID = browserSession["gameID"]
+
+        self.assertEqual(originalID, refreshedID)
+        self.assertIs(activeGames[refreshedID], originalGame)
+        self.assertEqual(len(activeGames), 1)
+
+    def test_restart_creates_new_expedition(self):
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            originalID = browserSession["gameID"]
+
+        originalGame = activeGames[originalID]
+
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            newID = browserSession["gameID"]
+
+        newGame = activeGames[newID]
+
+        self.assertNotEqual(originalID, newID)
+        self.assertIsNot(originalGame, newGame)
+        self.assertEqual(newGame.getQuestionNumber(), 1)
+        self.assertEqual(
+            newGame.getPlayerElevation(),
+            STARTING_ELEVATION
+        )
+
+    def test_independent_expedition_instances(self):
+        clientA = app.test_client()
+        clientB = app.test_client()
+
+        clientA.post("/start")
+        clientB.post("/start")
+
+        with clientA.session_transaction() as sessionA:
+            gameIDA = sessionA["gameID"]
+
+        with clientB.session_transaction() as sessionB:
+            gameIDB = sessionB["gameID"]
+
+        self.assertNotEqual(gameIDA, gameIDB)
+        self.assertIsNot(activeGames[gameIDA], activeGames[gameIDB])
+        self.assertEqual(len(activeGames), 2)
+
+    def test_independent_expedition_progression(self):
+        clientA = app.test_client()
+        clientB = app.test_client()
+
+        clientA.post("/start")
+        clientB.post("/start")
+
+        with clientA.session_transaction() as sessionA:
+            gameA = activeGames[sessionA["gameID"]]
+
+        with clientB.session_transaction() as sessionB:
+            gameB = activeGames[sessionB["gameID"]]
+
+        gameA.skipQuestion(5.0)
+
+        self.assertEqual(gameA.getQuestionNumber(), 2)
+        self.assertEqual(gameB.getQuestionNumber(), 1)
+
+        self.assertEqual(gameA.getResults().getQuestionsSkipped(), 1)
+        self.assertEqual(gameB.getResults().getQuestionsSkipped(), 0)
+
+        responseA = clientA.get("/game")
+        responseB = clientB.get("/game")
+
+        self.assertIn(
+            f"Question 2 of {MAX_QUESTIONS}",
+            responseA.get_data(as_text=True)
+        )
+        self.assertIn(
+            f"Question 1 of {MAX_QUESTIONS}",
+            responseB.get_data(as_text=True)
+        )
 
 if __name__ == "__main__":
     unittest.main()
