@@ -354,7 +354,7 @@ Zenith/
     - [x] Flask Application Initialization
     - [x] Webpage Structure and Templates
     - [x] Python Gameplay Integration
-    - [ ] Answer Submission and Validation
+    - [x] Answer Submission and Validation
     - [ ] Countdown Timer and Time Management
     - [ ] Answer Feedback and Elevation Progression
     - [ ] Expedition Results
