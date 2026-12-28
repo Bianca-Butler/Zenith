@@ -1,7 +1,11 @@
+# Author: Bianca Butler
+# Date: December 28, 2026
+
 import os
 from uuid import uuid4
+from threading import Lock
 
-from flask import Flask, render_template, session, redirect, url_for
+from flask import Flask, render_template, session, redirect, url_for, request
 
 from src.game import Game
 from src.data_loader import loadQuestions
@@ -16,6 +20,7 @@ if questionBank.getQuestionCount() < MAX_QUESTIONS:
     raise ValueError("Insufficient questions to start an expedition.")
 
 activeGames: dict[str, Game] = {}
+submissionLock = Lock()
 
 
 def getActiveGame() -> Game | None:
@@ -24,6 +29,22 @@ def getActiveGame() -> Game | None:
         return None
 
     return activeGames.get(gameID)
+
+
+def isValidSubmission(game: Game) -> bool:
+    submittedGameID = request.form.get("gameID")
+    submittedQuestionNumber = request.form.get("questionNumber", type=int)
+
+    if game.getCurrentQuestion() is None:
+        return False
+
+    if (
+        submittedGameID != session.get("gameID")
+        or submittedQuestionNumber != game.getQuestionNumber()
+    ):
+        return False
+
+    return True
 
 
 @app.route("/")
@@ -50,6 +71,7 @@ def startExpedition():
 @app.route("/game")
 def playGame():
     game = getActiveGame()
+    gameID=session.get("gameID")
 
     if game is None:
         return redirect(url_for("home"))
@@ -66,5 +88,41 @@ def playGame():
         questionText = currentQuestion.getQuestionText(),
         timeRemaining = QUESTION_TIME_LIMIT,
         elevation = game.getPlayerElevation(),
-        mountainHeight = MOUNTAIN_HEIGHT
+        mountainHeight = MOUNTAIN_HEIGHT,
+        gameID = gameID
     )
+
+
+@app.route("/submit", methods=["POST"])
+def submitAnswer():
+    answer = request.form.get("answer", "")
+
+    with submissionLock:
+        game = getActiveGame()
+
+        if game is None:
+            return redirect(url_for("home"))
+
+        if not isValidSubmission(game):
+            return redirect(url_for("playGame"))
+
+        answer = answer.strip()
+        result = game.submitAnswer(answer, 0.0)
+
+    return redirect(url_for("playGame"))
+
+
+@app.route("/skip", methods=["POST"])
+def skipQuestion():
+    with submissionLock:
+        game = getActiveGame()
+        
+        if game is None:
+            return redirect(url_for("home"))
+
+        if not isValidSubmission(game):
+            return redirect(url_for("playGame"))
+
+        result = game.skipQuestion(0.0)
+    
+    return redirect(url_for("playGame"))

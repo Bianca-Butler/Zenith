@@ -2,6 +2,8 @@ import os
 import secrets
 import unittest
 from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from flask import render_template, session
 
@@ -782,6 +784,442 @@ class TestGameplayIntegration(unittest.TestCase):
             f"Question 1 of {MAX_QUESTIONS}",
             responseB.get_data(as_text=True)
         )
+
+class TestSubmissionIntegration(unittest.TestCase):
+
+    def setUp(self):
+        self.originalTesting = app.testing
+        app.testing = True
+
+        self.addCleanup(
+            setattr, app, "testing", self.originalTesting
+        )
+
+        self.gamesPatch = patch.dict(activeGames, {}, clear=True)
+        self.gamesPatch.start()
+        self.addCleanup(self.gamesPatch.stop)
+
+        self.client = app.test_client()
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            self.gameID = browserSession["gameID"]
+
+        self.game = activeGames[self.gameID]
+
+    def submissionData(self, **overrides):
+        data = {
+            "gameID": self.gameID,
+            "questionNumber": self.game.getQuestionNumber(),
+            "answer": "France"
+        }
+
+        data.update(overrides)
+        return data
+
+    def test_hidden_form_identifiers(self):
+        response = self.client.get("/game")
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(
+            html.count(
+                f'name="gameID" value="{self.gameID}"'
+            ),
+            2
+        )
+
+        self.assertEqual(
+            len(__import__("re").findall(
+                r'name="questionNumber"\s+value="1"',
+                html
+            )),
+            2
+        )
+
+    def test_valid_answer_submission(self):
+        response = self.client.post(
+            "/submit", data=self.submissionData()
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/game")
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(
+            self.game.getResults().getQuestionsAnswered(), 1
+        )
+
+    def test_invalid_answer_submission(self):
+        self.client.post(
+            "/submit",
+            data=self.submissionData(answer="XYZ")
+        )
+
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+        self.assertEqual(
+            self.game.getResults().getAnswerHistory(), []
+        )
+
+    def test_blank_answer_submission(self):
+        self.client.post(
+            "/submit",
+            data=self.submissionData(answer="   ")
+        )
+
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+
+    def test_answer_normalization(self):
+        self.client.post(
+            "/submit",
+            data=self.submissionData(answer="  FRANCE  ")
+        )
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_invalid_answer_retry(self):
+        data = self.submissionData(answer="XYZ")
+        self.client.post("/submit", data=data)
+
+        data["answer"] = "France"
+        self.client.post("/submit", data=data)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_skip_question(self):
+        response = self.client.post(
+            "/skip", data=self.submissionData()
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/game")
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+        self.assertEqual(
+            self.game.getResults().getQuestionsSkipped(), 1
+        )
+
+    def test_skip_preserves_elevation(self):
+        self.client.post(
+            "/submit", data=self.submissionData()
+        )
+
+        self.client.post(
+            "/skip", data=self.submissionData()
+        )
+
+        self.assertEqual(self.game.getQuestionNumber(), 3)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_missing_game_identifier(self):
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                data = self.submissionData()
+                del data["gameID"]
+
+                self.client.post(route, data=data)
+
+                self.assertEqual(
+                    self.game.getQuestionNumber(), 1
+                )
+                self.assertEqual(
+                    self.game.getPlayerElevation(), 0
+                )
+
+    def test_missing_question_number(self):
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                data = self.submissionData()
+                del data["questionNumber"]
+
+                self.client.post(route, data=data)
+
+                self.assertEqual(
+                    self.game.getQuestionNumber(), 1
+                )
+
+    def test_malformed_question_number(self):
+        for route in ("/submit", "/skip"):
+            for number in ("abc", "", "1.5", -1, 0, 2):
+                with self.subTest(route=route, number=number):
+                    self.client.post(
+                        route,
+                        data=self.submissionData(
+                            questionNumber=number
+                        )
+                    )
+
+                    self.assertEqual(
+                        self.game.getQuestionNumber(), 1
+                    )
+
+    def test_incorrect_game_identifier(self):
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                self.client.post(
+                    route,
+                    data=self.submissionData(
+                        gameID="UNKNOWN"
+                    )
+                )
+
+                self.assertEqual(
+                    self.game.getQuestionNumber(), 1
+                )
+
+    def test_duplicate_answer_submission(self):
+        data = self.submissionData()
+
+        self.client.post("/submit", data=data)
+        self.client.post("/submit", data=data)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(
+            self.game.getResults().getQuestionsAnswered(), 1
+        )
+
+    def test_duplicate_skip_submission(self):
+        data = self.submissionData()
+
+        self.client.post("/skip", data=data)
+        self.client.post("/skip", data=data)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(
+            self.game.getResults().getQuestionsSkipped(), 1
+        )
+
+    def test_stale_skip_after_answer(self):
+        data = self.submissionData()
+
+        self.client.post("/submit", data=data)
+        self.client.post("/skip", data=data)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(
+            self.game.getResults().getQuestionsSkipped(), 0
+        )
+
+    def test_stale_answer_after_skip(self):
+        data = self.submissionData()
+
+        self.client.post("/skip", data=data)
+        self.client.post("/submit", data=data)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+        self.assertEqual(
+            self.game.getResults().getQuestionsAnswered(), 0
+        )
+
+    def test_previous_expedition_submission(self):
+        oldData = self.submissionData()
+
+        self.client.post("/start")
+
+        with self.client.session_transaction() as browserSession:
+            newID = browserSession["gameID"]
+
+        newGame = activeGames[newID]
+
+        for route in ("/submit", "/skip"):
+            self.client.post(route, data=oldData)
+
+        self.assertEqual(newGame.getQuestionNumber(), 1)
+        self.assertEqual(newGame.getPlayerElevation(), 0)
+        self.assertEqual(
+            newGame.getResults().getAnswerHistory(), []
+        )
+
+    def test_submission_without_active_game(self):
+        client = app.test_client()
+
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                response = client.post(
+                    route, data=self.submissionData()
+                )
+
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(response.location, "/")
+
+    def test_submission_routes_reject_get(self):
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                response = self.client.get(route)
+                self.assertEqual(response.status_code, 405)
+
+    def test_refresh_preserves_progress(self):
+        self.client.post(
+            "/submit", data=self.submissionData()
+        )
+
+        self.client.get("/game")
+        self.client.get("/game")
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_question_limit_completion(self):
+        for _ in range(MAX_QUESTIONS):
+            self.client.post(
+                "/skip", data=self.submissionData()
+            )
+
+        self.assertTrue(self.game.isGameOver())
+        self.assertFalse(self.game.isSummitReached())
+        self.assertIsNone(self.game.getCurrentQuestion())
+        self.assertEqual(
+            self.game.getResults().getQuestionsSkipped(),
+            MAX_QUESTIONS
+        )
+
+        response = self.client.get("/game")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+
+    def test_submission_after_completion(self):
+        for _ in range(MAX_QUESTIONS):
+            self.client.post(
+                "/skip", data=self.submissionData()
+            )
+
+        originalHistory = list(
+            self.game.getResults().getAnswerHistory()
+        )
+
+        for route in ("/submit", "/skip"):
+            self.client.post(
+                route,
+                data=self.submissionData(questionNumber=0)
+            )
+
+        self.assertEqual(
+            self.game.getResults().getAnswerHistory(),
+            originalHistory
+        )
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+
+    def test_concurrent_answer_and_skip(self):
+        data = self.submissionData()
+        barrier = Barrier(2)
+
+        def sendRequest(route):
+            client = app.test_client()
+
+            with client.session_transaction() as browserSession:
+                browserSession["gameID"] = self.gameID
+
+            barrier.wait(timeout=5)
+
+            return client.post(
+                route, data=data
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            answerFuture = executor.submit(
+                sendRequest, "/submit"
+            )
+            skipFuture = executor.submit(
+                sendRequest, "/skip"
+            )
+
+            self.assertEqual(answerFuture.result(), 302)
+            self.assertEqual(skipFuture.result(), 302)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+
+        self.assertEqual(
+            len(self.game.getResults().getAnswerHistory()),
+            1
+        )
+
+        self.assertIn(
+            self.game.getPlayerElevation(), (0, 100)
+        )
+
+    def test_summit_completion(self):
+        answers = [
+            "France",
+            "Theremin",
+            "Astatine",
+            "Goblin shark",
+            "Modern pentathlon",
+            "Rambutan"
+        ]
+
+        expectedElevations = [
+            100, 600, 1100, 1600, 2100, 2500
+        ]
+
+        for index, answer in enumerate(answers):
+            self.assertFalse(self.game.isGameOver())
+
+            response = self.client.post(
+                "/submit",
+                data=self.submissionData(answer=answer)
+            )
+
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.location, "/game")
+
+            self.assertEqual(
+                self.game.getPlayerElevation(),
+                expectedElevations[index]
+            )
+
+        self.assertTrue(self.game.isSummitReached())
+        self.assertTrue(self.game.isGameOver())
+        self.assertIsNone(self.game.getCurrentQuestion())
+
+        self.assertEqual(
+            self.game.getPlayerElevation(),
+            MOUNTAIN_HEIGHT
+        )
+
+        self.assertEqual(
+            self.game.getResults().getQuestionsAnswered(),
+            len(answers)
+        )
+
+        self.assertLess(
+            len(answers),
+            MAX_QUESTIONS
+        )
+
+        originalHistory = list(
+            self.game.getResults().getAnswerHistory()
+        )
+
+        for route in ("/submit", "/skip"):
+            self.client.post(
+                route,
+                data=self.submissionData(
+                    questionNumber=0,
+                    answer="Python"
+                )
+            )
+
+        self.assertEqual(
+            self.game.getResults().getAnswerHistory(),
+            originalHistory
+        )
+
+        self.assertEqual(
+            self.game.getPlayerElevation(),
+            MOUNTAIN_HEIGHT
+        )
+
+        response = self.client.get("/game")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
 
 if __name__ == "__main__":
     unittest.main()
