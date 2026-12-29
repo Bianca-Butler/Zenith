@@ -4,6 +4,8 @@
 import os
 from uuid import uuid4
 from threading import Lock
+from time import monotonic
+from math import ceil
 
 from flask import Flask, render_template, session, redirect, url_for, request
 
@@ -20,6 +22,7 @@ if questionBank.getQuestionCount() < MAX_QUESTIONS:
     raise ValueError("Insufficient questions to start an expedition.")
 
 activeGames: dict[str, Game] = {}
+questionStartTimes: dict[str, float] = {}
 submissionLock = Lock()
 
 
@@ -47,6 +50,32 @@ def isValidSubmission(game: Game) -> bool:
     return True
 
 
+def resetQuestionTimer(gameID: str) -> None:
+    questionStartTimes[gameID] = monotonic()
+
+
+def clearQuestionTimer(gameID: str) -> None:
+    questionStartTimes.pop(gameID, None)
+
+
+def getElapsedTime(gameID: str) -> float:
+    elapsedTime = monotonic() - questionStartTimes[gameID]
+    return elapsedTime
+
+
+def getRemainingTime(gameID: str) -> float:
+    remainingTime = QUESTION_TIME_LIMIT - getElapsedTime(gameID)
+    return max(0, remainingTime)
+
+
+def getResponseTime(gameID: str) -> float:
+    return min(QUESTION_TIME_LIMIT, getElapsedTime(gameID))
+
+
+def hasQuestionTimer(gameID: str) -> bool:
+    return gameID in questionStartTimes
+
+
 @app.route("/")
 def home():
     return render_template(
@@ -63,34 +92,40 @@ def startExpedition():
     game.startGame()
     gameID = str(uuid4())
     activeGames[gameID] = game
+    resetQuestionTimer(gameID)
     session["gameID"] = gameID
 
     return redirect(url_for("playGame"))
 
-
 @app.route("/game")
 def playGame():
-    game = getActiveGame()
-    gameID=session.get("gameID")
+    with submissionLock:
+        game = getActiveGame()
+        gameID = session.get("gameID")
 
-    if game is None:
-        return redirect(url_for("home"))
+        if game is None:
+            return redirect(url_for("home"))
 
-    currentQuestion = game.getCurrentQuestion()
+        if not hasQuestionTimer(gameID):
+            return redirect(url_for("home"))
 
-    if currentQuestion is None:
-        return redirect(url_for("home"))
+        currentQuestion = game.getCurrentQuestion()
 
-    return render_template(
-        "game.html",
-        questionNumber = game.getQuestionNumber(),
-        maxQuestions = MAX_QUESTIONS,
-        questionText = currentQuestion.getQuestionText(),
-        timeRemaining = QUESTION_TIME_LIMIT,
-        elevation = game.getPlayerElevation(),
-        mountainHeight = MOUNTAIN_HEIGHT,
-        gameID = gameID
-    )
+        if currentQuestion is None:
+            return redirect(url_for("home"))
+
+        timeRemaining = ceil(getRemainingTime(gameID))
+
+        return render_template(
+            "game.html",
+            questionNumber=game.getQuestionNumber(),
+            maxQuestions=MAX_QUESTIONS,
+            questionText=currentQuestion.getQuestionText(),
+            timeRemaining=timeRemaining,
+            elevation=game.getPlayerElevation(),
+            mountainHeight=MOUNTAIN_HEIGHT,
+            gameID=gameID
+        )
 
 
 @app.route("/submit", methods=["POST"])
@@ -103,11 +138,25 @@ def submitAnswer():
         if game is None:
             return redirect(url_for("home"))
 
+        if not hasQuestionTimer(session["gameID"]):
+            return redirect(url_for("home"))
+
         if not isValidSubmission(game):
             return redirect(url_for("playGame"))
 
         answer = answer.strip()
-        result = game.submitAnswer(answer, 0.0)
+        elapsedTime = getElapsedTime(session["gameID"])
+        responseTime = min(QUESTION_TIME_LIMIT, elapsedTime)
+
+        if elapsedTime >= QUESTION_TIME_LIMIT:
+            result = game.skipQuestion(QUESTION_TIME_LIMIT)
+        else:
+            result = game.submitAnswer(answer, responseTime)
+
+        if game.isGameOver():
+            clearQuestionTimer(session["gameID"])
+        elif result.get("accepted", False) or result.get("skipped", False):
+            resetQuestionTimer(session["gameID"])
 
     return redirect(url_for("playGame"))
 
@@ -120,9 +169,18 @@ def skipQuestion():
         if game is None:
             return redirect(url_for("home"))
 
+        if not hasQuestionTimer(session["gameID"]):
+            return redirect(url_for("home"))
+
         if not isValidSubmission(game):
             return redirect(url_for("playGame"))
 
-        result = game.skipQuestion(0.0)
+        responseTime = getResponseTime(session["gameID"])
+        result = game.skipQuestion(responseTime)
+
+        if game.isGameOver():
+            clearQuestionTimer(session["gameID"])
+        elif result["skipped"]:
+            resetQuestionTimer(session["gameID"])
     
     return redirect(url_for("playGame"))

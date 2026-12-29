@@ -15,7 +15,12 @@ from src.config import MAX_QUESTIONS, MOUNTAIN_HEIGHT, QUESTION_TIME_LIMIT, STAR
 with patch.dict(os.environ, {
     "ZENITH_SECRET_KEY": secrets.token_hex(32)
 }):
-    from app import app, activeGames, getActiveGame, questionBank
+    from app import (
+        app, activeGames, getActiveGame, questionBank,
+        questionStartTimes, resetQuestionTimer, clearQuestionTimer,
+        hasQuestionTimer, getElapsedTime, getRemainingTime, getResponseTime
+    )
+
 class TestFlaskApplication(unittest.TestCase):
 
     def setUp(self):
@@ -159,7 +164,7 @@ class TestGameTemplate(unittest.TestCase):
     def test_game_skip_form(self):
         html = self.renderGame()
 
-        self.assertIn('<form action="/skip" method="POST">', html)
+        self.assertRegex(html, r'<form\b(?=[^>]*action="/skip")(?=[^>]*method="POST")[^>]*>')
         self.assertIn("Skip Question", html)
 
     def test_game_no_initial_feedback(self):
@@ -419,6 +424,9 @@ class TestGameStateManagement(unittest.TestCase):
         self.gamesPatch = patch.dict(activeGames, {}, clear=True)
         self.gamesPatch.start()
         self.addCleanup(self.gamesPatch.stop)
+        self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
+        self.timersPatch.start()
+        self.addCleanup(self.timersPatch.stop)
 
         # Create a shared question bank and independent game instances.
         self.questionBank = QuestionBank()
@@ -517,6 +525,13 @@ class TestGameplayIntegration(unittest.TestCase):
         self.gamesPatch = patch.dict(activeGames, {}, clear=True)
         self.gamesPatch.start()
         self.addCleanup(self.gamesPatch.stop)
+        self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
+        self.timersPatch.start()
+        self.addCleanup(self.timersPatch.stop)
+
+        self.clockPatch = patch("app.monotonic", return_value=1000.0)
+        self.clockPatch.start()
+        self.addCleanup(self.clockPatch.stop)
 
         self.client = app.test_client()
 
@@ -798,6 +813,13 @@ class TestSubmissionIntegration(unittest.TestCase):
         self.gamesPatch = patch.dict(activeGames, {}, clear=True)
         self.gamesPatch.start()
         self.addCleanup(self.gamesPatch.stop)
+        self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
+        self.timersPatch.start()
+        self.addCleanup(self.timersPatch.stop)
+
+        self.clockPatch = patch("app.monotonic", return_value=1000.0)
+        self.clockPatch.start()
+        self.addCleanup(self.clockPatch.stop)
 
         self.client = app.test_client()
         self.client.post("/start")
@@ -1220,6 +1242,328 @@ class TestSubmissionIntegration(unittest.TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, "/")
+
+class TestTimerIntegration(unittest.TestCase):
+    def setUp(self):
+        self.originalTesting = app.testing
+        app.testing = True
+        self.addCleanup(setattr, app, "testing", self.originalTesting)
+        for mapping in (activeGames, questionStartTimes):
+            patcher = patch.dict(mapping, {}, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.currentTime = 1000.0
+        clock = patch("app.monotonic", side_effect=lambda: self.currentTime)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.client = app.test_client()
+        self.client.post("/start")
+        with self.client.session_transaction() as browserSession:
+            self.gameID = browserSession["gameID"]
+        self.game = activeGames[self.gameID]
+
+    def advanceTime(self, seconds):
+        self.currentTime += seconds
+
+    def submissionData(self, **overrides):
+        data = {"gameID": self.gameID,
+                "questionNumber": self.game.getQuestionNumber(),
+                "answer": "France"}
+        data.update(overrides)
+        return data
+
+    def submit(self, route="/submit", **overrides):
+        return self.client.post(route, data=self.submissionData(**overrides))
+
+    def assertTimerDisplay(self, seconds):
+        self.assertIn(f'<span id="timer">{seconds}</span>',
+                      self.client.get("/game").get_data(as_text=True))
+
+    def assertTimerReset(self):
+        self.assertEqual(questionStartTimes[self.gameID], self.currentTime)
+        self.assertEqual(getRemainingTime(self.gameID), QUESTION_TIME_LIMIT)
+
+    def assertExpired(self):
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+        self.assertEqual(self.game.getResults().getQuestionsAnswered(), 0)
+        self.assertEqual(self.game.getResults().getQuestionsSkipped(), 1)
+
+    def test_timer_initialized_on_start(self):
+        self.assertEqual(questionStartTimes[self.gameID], 1000.0)
+
+    def test_has_question_timer(self):
+        self.assertTrue(hasQuestionTimer(self.gameID))
+        self.assertFalse(hasQuestionTimer("UNKNOWN"))
+
+    def test_reset_question_timer(self):
+        self.advanceTime(10)
+        resetQuestionTimer(self.gameID)
+        self.assertTimerReset()
+        self.assertEqual(getElapsedTime(self.gameID), 0)
+
+    def test_clear_question_timer(self):
+        clearQuestionTimer(self.gameID)
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_clear_missing_timer(self):
+        clearQuestionTimer("UNKNOWN")
+        self.assertFalse(hasQuestionTimer("UNKNOWN"))
+
+    def test_initial_elapsed_time(self):
+        self.assertEqual(getElapsedTime(self.gameID), 0)
+
+    def test_elapsed_time_calculation(self):
+        self.advanceTime(12.5)
+        self.assertAlmostEqual(getElapsedTime(self.gameID), 12.5)
+
+    def test_initial_remaining_time(self):
+        self.assertEqual(getRemainingTime(self.gameID), QUESTION_TIME_LIMIT)
+
+    def test_remaining_time_calculation(self):
+        self.advanceTime(12.5)
+        self.assertAlmostEqual(getRemainingTime(self.gameID), 17.5)
+
+    def test_remaining_time_at_expiration(self):
+        self.advanceTime(QUESTION_TIME_LIMIT)
+        self.assertEqual(getRemainingTime(self.gameID), 0)
+
+    def test_remaining_time_never_negative(self):
+        self.advanceTime(45)
+        self.assertEqual(getRemainingTime(self.gameID), 0)
+
+    def test_response_time_calculation(self):
+        self.advanceTime(8.5)
+        self.assertAlmostEqual(getResponseTime(self.gameID), 8.5)
+
+    def test_response_time_capped(self):
+        self.advanceTime(45)
+        self.assertEqual(getResponseTime(self.gameID), QUESTION_TIME_LIMIT)
+
+    def test_initial_timer_display(self):
+        self.assertTimerDisplay(30)
+
+    def test_timer_display_after_elapsed_time(self):
+        self.advanceTime(10)
+        self.assertTimerDisplay(20)
+
+    def test_fractional_remaining_time_rounds_up(self):
+        self.advanceTime(10.5)
+        self.assertTimerDisplay(20)
+
+    def test_expired_timer_display(self):
+        self.advanceTime(35)
+        self.assertTimerDisplay(0)
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+
+    def test_refresh_preserves_timer(self):
+        self.advanceTime(10)
+        self.assertTimerDisplay(20)
+        self.advanceTime(5)
+        self.assertTimerDisplay(15)
+        self.assertEqual(questionStartTimes[self.gameID], 1000.0)
+
+    def test_invalid_answer_preserves_timer(self):
+        self.advanceTime(10)
+        self.submit(answer="XYZ")
+        self.assertEqual(questionStartTimes[self.gameID], 1000.0)
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertEqual(getRemainingTime(self.gameID), 20)
+
+    def test_blank_answer_preserves_timer(self):
+        self.advanceTime(5)
+        self.submit(answer="   ")
+        self.assertEqual(questionStartTimes[self.gameID], 1000.0)
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertEqual(getRemainingTime(self.gameID), 25)
+
+    def test_accepted_answer_resets_timer(self):
+        self.advanceTime(10)
+        self.submit()
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertTimerReset()
+
+    def test_accepted_answer_records_response_time(self):
+        self.advanceTime(7.5)
+        self.submit()
+        self.assertAlmostEqual(self.game.getResults().getAverageResponseTime(), 7.5)
+
+    def test_manual_skip_resets_timer(self):
+        self.advanceTime(8)
+        self.submit("/skip")
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertTimerReset()
+
+    def test_manual_skip_records_response_time(self):
+        self.advanceTime(6.5)
+        self.submit("/skip")
+        self.assertAlmostEqual(self.game.getResults().getAverageResponseTime(), 6.5)
+
+    def test_answer_just_before_expiration(self):
+        self.advanceTime(29.999)
+        self.submit()
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(self.game.getResults().getQuestionsAnswered(), 1)
+        self.assertEqual(self.game.getResults().getQuestionsSkipped(), 0)
+
+    def test_answer_at_exact_expiration(self):
+        self.advanceTime(QUESTION_TIME_LIMIT)
+        self.submit()
+        self.assertExpired()
+
+    def test_answer_after_expiration(self):
+        self.advanceTime(35)
+        self.submit()
+        self.assertExpired()
+
+    def test_invalid_answer_after_expiration(self):
+        self.advanceTime(35)
+        self.submit(answer="XYZ")
+        self.assertExpired()
+
+    def test_blank_answer_after_expiration(self):
+        self.advanceTime(35)
+        self.submit(answer="")
+        self.assertExpired()
+
+    def test_expired_answer_records_capped_time(self):
+        self.advanceTime(45)
+        self.submit()
+        self.assertEqual(self.game.getResults().getAverageResponseTime(), QUESTION_TIME_LIMIT)
+
+    def test_expired_skip_records_capped_time(self):
+        self.advanceTime(45)
+        self.submit("/skip")
+        self.assertEqual(self.game.getResults().getAverageResponseTime(), QUESTION_TIME_LIMIT)
+
+    def test_expiration_resets_next_question_timer(self):
+        self.advanceTime(35)
+        self.submit()
+        self.assertTimerReset()
+
+    def test_expiration_preserves_previous_elevation(self):
+        self.advanceTime(5)
+        self.submit()
+        self.advanceTime(35)
+        self.submit(answer="Theremin")
+        self.assertEqual(self.game.getQuestionNumber(), 3)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_invalid_retry_cannot_bypass_expiration(self):
+        self.advanceTime(25)
+        self.submit(answer="XYZ")
+        self.advanceTime(6)
+        self.submit()
+        self.assertExpired()
+
+    def test_stale_submission_preserves_new_timer(self):
+        self.advanceTime(5)
+        self.submit()
+        self.advanceTime(10)
+        for route in ("/submit", "/skip"):
+            self.submit(route, questionNumber=1)
+            self.assertEqual(questionStartTimes[self.gameID], 1005.0)
+            self.assertEqual(self.game.getQuestionNumber(), 2)
+
+    def test_duplicate_expiration_does_not_skip_twice(self):
+        self.advanceTime(35)
+        self.submit()
+        self.advanceTime(2)
+        self.submit("/skip", questionNumber=1)
+        self.assertExpired()
+        self.assertEqual(questionStartTimes[self.gameID], 1035.0)
+
+    def test_stale_submission_cannot_skip_expired_question(self):
+        self.advanceTime(5)
+        self.submit()
+        self.advanceTime(35)
+        for route in ("/submit", "/skip"):
+            self.submit(route, questionNumber=1)
+            self.assertEqual(self.game.getQuestionNumber(), 2)
+            self.assertEqual(self.game.getResults().getQuestionsSkipped(), 0)
+
+    def test_independent_expedition_timers(self):
+        self.advanceTime(10)
+        clientB = app.test_client()
+        clientB.post("/start")
+        with clientB.session_transaction() as browserSession:
+            gameIDB = browserSession["gameID"]
+        self.assertEqual(getRemainingTime(self.gameID), 20)
+        self.assertEqual(getRemainingTime(gameIDB), 30)
+
+    def test_timer_reset_does_not_affect_other_game(self):
+        clientB = app.test_client()
+        clientB.post("/start")
+        with clientB.session_transaction() as browserSession:
+            gameIDB = browserSession["gameID"]
+        self.advanceTime(10)
+        self.submit()
+        self.assertTimerReset()
+        self.assertEqual(getRemainingTime(gameIDB), 20)
+        self.assertEqual(questionStartTimes[gameIDB], 1000.0)
+
+    def test_restart_creates_new_timer(self):
+        self.advanceTime(15)
+        self.client.post("/start")
+        with self.client.session_transaction() as browserSession:
+            newID = browserSession["gameID"]
+        self.assertNotEqual(newID, self.gameID)
+        self.assertEqual(questionStartTimes[newID], self.currentTime)
+        self.assertEqual(getRemainingTime(newID), QUESTION_TIME_LIMIT)
+
+    def test_timer_cleared_at_question_limit(self):
+        for _ in range(MAX_QUESTIONS):
+            self.advanceTime(2)
+            self.submit("/skip")
+        self.assertTrue(self.game.isGameOver())
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_timer_cleared_at_summit(self):
+        for answer in ("France", "Theremin", "Astatine", "Goblin shark", "Modern pentathlon", "Rambutan"):
+            self.advanceTime(2)
+            self.submit(answer=answer)
+        self.assertTrue(self.game.isSummitReached())
+        self.assertTrue(self.game.isGameOver())
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_timer_cleared_after_final_expiration(self):
+        for _ in range(MAX_QUESTIONS):
+            self.advanceTime(35)
+            self.submit()
+        self.assertTrue(self.game.isGameOver())
+        self.assertFalse(hasQuestionTimer(self.gameID))
+        self.assertEqual(self.game.getResults().getQuestionsSkipped(), MAX_QUESTIONS)
+
+    def test_completed_game_cannot_recreate_timer(self):
+        for _ in range(MAX_QUESTIONS):
+            self.submit("/skip")
+        for route in ("/submit", "/skip"):
+            self.submit(route, questionNumber=0)
+            self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_game_route_with_missing_timer(self):
+        clearQuestionTimer(self.gameID)
+        response = self.client.get("/game")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_answer_submission_with_missing_timer(self):
+        clearQuestionTimer(self.gameID)
+        response = self.submit()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+
+    def test_skip_submission_with_missing_timer(self):
+        clearQuestionTimer(self.gameID)
+        response = self.submit("/skip")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
 
 if __name__ == "__main__":
     unittest.main()
