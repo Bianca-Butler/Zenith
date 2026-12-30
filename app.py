@@ -23,6 +23,7 @@ if questionBank.getQuestionCount() < MAX_QUESTIONS:
 
 activeGames: dict[str, Game] = {}
 questionStartTimes: dict[str, float] = {}
+gameFeedback: dict[str, dict] = {}
 submissionLock = Lock()
 
 
@@ -76,6 +77,16 @@ def hasQuestionTimer(gameID: str) -> bool:
     return gameID in questionStartTimes
 
 
+def setGameFeedback(gameID: str, feedback: dict) -> None:
+    gameFeedback[gameID] = feedback
+
+
+def getGameFeedback(gameID: str) -> dict:
+    return gameFeedback.get(gameID, {})
+
+def clearGameFeedback(gameID: str) -> None:
+    gameFeedback.pop(gameID, None)
+
 @app.route("/")
 def home():
     return render_template(
@@ -88,9 +99,15 @@ def home():
 
 @app.route("/start", methods=["POST"])
 def startExpedition():
+    previousGameID = session.get("gameID")
+
+    if previousGameID is not None:
+        clearGameFeedback(previousGameID)
+
     game = Game(questionBank)
     game.startGame()
     gameID = str(uuid4())
+    
     activeGames[gameID] = game
     resetQuestionTimer(gameID)
     session["gameID"] = gameID
@@ -115,6 +132,7 @@ def playGame():
             return redirect(url_for("home"))
 
         timeRemaining = ceil(getRemainingTime(gameID))
+        feedback = getGameFeedback(gameID)
 
         return render_template(
             "game.html",
@@ -124,7 +142,12 @@ def playGame():
             timeRemaining=timeRemaining,
             elevation=game.getPlayerElevation(),
             mountainHeight=MOUNTAIN_HEIGHT,
-            gameID=gameID
+            gameID=gameID,
+            message = feedback.get("message", None),
+            accepted = feedback.get("accepted", False),
+            answer = feedback.get("answer", None),
+            rarity = feedback.get("rarity", None),
+            meters = feedback.get("meters", 0)
         )
 
 
@@ -150,8 +173,14 @@ def submitAnswer():
 
         if elapsedTime >= QUESTION_TIME_LIMIT:
             result = game.skipQuestion(QUESTION_TIME_LIMIT)
+            result["message"] = "Time's up!"
         else:
             result = game.submitAnswer(answer, responseTime)
+
+            if result.get("accepted", False):
+                result["answer"] = answer
+                
+        setGameFeedback(session["gameID"], result)
 
         if game.isGameOver():
             clearQuestionTimer(session["gameID"])
@@ -177,6 +206,11 @@ def skipQuestion():
 
         responseTime = getResponseTime(session["gameID"])
         result = game.skipQuestion(responseTime)
+
+        if responseTime >= QUESTION_TIME_LIMIT:
+            result["message"] = "Time's up!"
+
+        setGameFeedback(session["gameID"], result)
 
         if game.isGameOver():
             clearQuestionTimer(session["gameID"])

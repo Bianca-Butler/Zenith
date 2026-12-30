@@ -18,7 +18,8 @@ with patch.dict(os.environ, {
     from app import (
         app, activeGames, getActiveGame, questionBank,
         questionStartTimes, resetQuestionTimer, clearQuestionTimer,
-        hasQuestionTimer, getElapsedTime, getRemainingTime, getResponseTime
+        hasQuestionTimer, getElapsedTime, getRemainingTime, getResponseTime,
+        gameFeedback, setGameFeedback, getGameFeedback, clearGameFeedback
     )
 
 class TestFlaskApplication(unittest.TestCase):
@@ -427,6 +428,9 @@ class TestGameStateManagement(unittest.TestCase):
         self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
         self.timersPatch.start()
         self.addCleanup(self.timersPatch.stop)
+        self.feedbackPatch = patch.dict(gameFeedback, {}, clear=True)
+        self.feedbackPatch.start()
+        self.addCleanup(self.feedbackPatch.stop)
 
         # Create a shared question bank and independent game instances.
         self.questionBank = QuestionBank()
@@ -528,6 +532,9 @@ class TestGameplayIntegration(unittest.TestCase):
         self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
         self.timersPatch.start()
         self.addCleanup(self.timersPatch.stop)
+        self.feedbackPatch = patch.dict(gameFeedback, {}, clear=True)
+        self.feedbackPatch.start()
+        self.addCleanup(self.feedbackPatch.stop)
 
         self.clockPatch = patch("app.monotonic", return_value=1000.0)
         self.clockPatch.start()
@@ -816,6 +823,9 @@ class TestSubmissionIntegration(unittest.TestCase):
         self.timersPatch = patch.dict(questionStartTimes, {}, clear=True)
         self.timersPatch.start()
         self.addCleanup(self.timersPatch.stop)
+        self.feedbackPatch = patch.dict(gameFeedback, {}, clear=True)
+        self.feedbackPatch.start()
+        self.addCleanup(self.feedbackPatch.stop)
 
         self.clockPatch = patch("app.monotonic", return_value=1000.0)
         self.clockPatch.start()
@@ -1248,7 +1258,7 @@ class TestTimerIntegration(unittest.TestCase):
         self.originalTesting = app.testing
         app.testing = True
         self.addCleanup(setattr, app, "testing", self.originalTesting)
-        for mapping in (activeGames, questionStartTimes):
+        for mapping in (activeGames, questionStartTimes, gameFeedback):
             patcher = patch.dict(mapping, {}, clear=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1563,6 +1573,286 @@ class TestTimerIntegration(unittest.TestCase):
         self.assertEqual(response.location, "/")
         self.assertEqual(self.game.getQuestionNumber(), 1)
         self.assertFalse(hasQuestionTimer(self.gameID))
+
+
+class TestFeedbackIntegration(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, app, "testing", app.testing)
+        app.testing = True
+        for mapping in (activeGames, questionStartTimes, gameFeedback):
+            patcher = patch.dict(mapping, {}, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.currentTime = 1000.0
+        clock = patch("app.monotonic", side_effect=lambda: self.currentTime)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.client = app.test_client()
+        self.client.post("/start")
+        self.gameID = self.sessionID(self.client)
+        self.game = activeGames[self.gameID]
+
+    def sessionID(self, client):
+        with client.session_transaction() as browserSession:
+            return browserSession["gameID"]
+
+    def submit(self, route="/submit", **overrides):
+        data = {"gameID": self.gameID,
+                "questionNumber": self.game.getQuestionNumber(),
+                "answer": "France"}
+        data.update(overrides)
+        return self.client.post(route, data=data, follow_redirects=True)
+
+    def html(self, client=None):
+        return (client or self.client).get("/game").get_data(as_text=True)
+
+    def assertNoReward(self, html):
+        for text in ("<p>Answer:", "Rarity:", "Elevation gained:"):
+            self.assertNotIn(text, html)
+
+    def test_store_feedback(self):
+        data = {"message": "Example"}
+        setGameFeedback(self.gameID, data)
+        self.assertEqual(gameFeedback[self.gameID], data)
+
+    def test_retrieve_feedback(self):
+        setGameFeedback(self.gameID, {"message": "Example"})
+        self.assertEqual(getGameFeedback(self.gameID), {"message": "Example"})
+
+    def test_missing_feedback_returns_empty_dictionary(self):
+        self.assertEqual(getGameFeedback("UNKNOWN"), {})
+        self.assertNotIn("UNKNOWN", gameFeedback)
+
+    def test_retrieval_does_not_remove_feedback(self):
+        setGameFeedback(self.gameID, {"message": "Example"})
+        getGameFeedback(self.gameID)
+        self.assertIn(self.gameID, gameFeedback)
+
+    def test_store_replaces_previous_feedback(self):
+        setGameFeedback(self.gameID, {"message": "Old", "answer": "France"})
+        setGameFeedback(self.gameID, {"message": "New"})
+        self.assertEqual(getGameFeedback(self.gameID), {"message": "New"})
+
+    def test_clear_feedback(self):
+        setGameFeedback(self.gameID, {"message": "Example"})
+        clearGameFeedback(self.gameID)
+        self.assertNotIn(self.gameID, gameFeedback)
+
+    def test_clear_missing_feedback(self):
+        clearGameFeedback("UNKNOWN")
+        self.assertEqual(gameFeedback, {})
+
+    def test_clear_preserves_other_feedback(self):
+        setGameFeedback(self.gameID, {"message": "A"})
+        setGameFeedback("OTHER", {"message": "B"})
+        clearGameFeedback(self.gameID)
+        self.assertEqual(gameFeedback, {"OTHER": {"message": "B"}})
+
+    def test_initial_feedback_absent(self):
+        self.assertNotIn(self.gameID, gameFeedback)
+        html = self.html()
+        for message in ("Answer accepted.", "Answer not recognized.", "Question skipped.", "Time&#39;s up!"):
+            self.assertNotIn(message, html)
+        self.assertNoReward(html)
+
+    def test_accepted_feedback_stored(self):
+        self.submit()
+        self.assertEqual(getGameFeedback(self.gameID), {
+            "accepted": True, "message": "Answer accepted.",
+            "rarity": "Common", "meters": 100, "elevation": 100,
+            "answer": "France"})
+
+    def test_accepted_feedback_rendered(self):
+        html = self.submit().get_data(as_text=True)
+        for text in ("Answer accepted.", "Answer: France", "Rarity: Common", "Elevation gained: 100 m", '<span id="elevation">100</span>'):
+            self.assertIn(text, html)
+
+    def test_accepted_feedback_preserves_trimmed_input(self):
+        self.submit(answer="  FRANCE  ")
+        self.assertEqual(getGameFeedback(self.gameID)["answer"], "FRANCE")
+
+    def test_invalid_feedback_stored_and_rendered(self):
+        html = self.submit(answer="XYZ").get_data(as_text=True)
+        feedback = getGameFeedback(self.gameID)
+        self.assertFalse(feedback["accepted"])
+        self.assertNotIn("answer", feedback)
+        self.assertIn("Answer not recognized. Try again.", html)
+        self.assertNoReward(html)
+        self.assertEqual(self.game.getQuestionNumber(), 1)
+
+    def test_blank_feedback(self):
+        html = self.submit(answer="   ").get_data(as_text=True)
+        self.assertFalse(getGameFeedback(self.gameID)["accepted"])
+        self.assertIn("Answer not recognized. Try again.", html)
+        self.assertNoReward(html)
+
+    def test_manual_skip_feedback(self):
+        self.currentTime += 5
+        html = self.submit("/skip").get_data(as_text=True)
+        self.assertTrue(getGameFeedback(self.gameID)["skipped"])
+        self.assertIn("Question skipped.", html)
+        self.assertNoReward(html)
+
+    def test_skip_just_before_deadline(self):
+        self.currentTime += QUESTION_TIME_LIMIT - 0.001
+        self.submit("/skip")
+        self.assertEqual(getGameFeedback(self.gameID)["message"], "Question skipped.")
+
+    def assertTimeoutFeedback(self, response):
+        from html import unescape
+        feedback = getGameFeedback(self.gameID)
+        self.assertEqual(feedback["message"], "Time's up!")
+        self.assertTrue(feedback["skipped"])
+        self.assertNotIn("answer", feedback)
+        html = unescape(response.get_data(as_text=True))
+        self.assertIn("Time's up!", html)
+        self.assertNotIn("Question skipped.", html)
+        self.assertNoReward(html)
+        self.assertEqual(self.game.getPlayerElevation(), 0)
+
+    def test_skip_at_deadline_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT
+        self.assertTimeoutFeedback(self.submit("/skip"))
+
+    def test_skip_after_deadline_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT + 5
+        self.assertTimeoutFeedback(self.submit("/skip"))
+
+    def test_answer_at_deadline_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT
+        self.assertTimeoutFeedback(self.submit())
+
+    def test_late_valid_answer_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT + 5
+        self.assertTimeoutFeedback(self.submit())
+
+    def test_late_invalid_answer_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT + 5
+        self.assertTimeoutFeedback(self.submit(answer="XYZ"))
+
+    def test_late_blank_answer_feedback(self):
+        self.currentTime += QUESTION_TIME_LIMIT + 5
+        self.assertTimeoutFeedback(self.submit(answer=""))
+
+    def test_feedback_persists_across_refreshes(self):
+        self.submit()
+        original = getGameFeedback(self.gameID).copy()
+        for _ in range(3):
+            self.assertIn("Answer: France", self.html())
+            self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_invalid_feedback_persists(self):
+        self.submit(answer="XYZ")
+        self.assertIn("Answer not recognized. Try again.", self.html())
+
+    def test_invalid_replaces_accepted_feedback(self):
+        self.submit()
+        html = self.submit(answer="XYZ").get_data(as_text=True)
+        self.assertIn("Answer not recognized. Try again.", html)
+        self.assertNotIn("Answer accepted.", html)
+        self.assertNoReward(html)
+        self.assertNotIn("answer", getGameFeedback(self.gameID))
+
+    def test_accepted_replaces_invalid_feedback(self):
+        self.submit(answer="XYZ")
+        html = self.submit().get_data(as_text=True)
+        self.assertIn("Answer: France", html)
+        self.assertNotIn("Answer not recognized.", html)
+
+    def test_skip_replaces_accepted_feedback(self):
+        self.submit()
+        html = self.submit("/skip").get_data(as_text=True)
+        self.assertIn("Question skipped.", html)
+        self.assertNoReward(html)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+
+    def test_timeout_replaces_invalid_feedback(self):
+        self.submit(answer="XYZ")
+        self.currentTime += QUESTION_TIME_LIMIT
+        self.assertTimeoutFeedback(self.submit("/skip"))
+        self.assertNotIn("Answer not recognized.", self.html())
+
+    def test_restart_removes_old_feedback(self):
+        self.submit()
+        self.client.post("/start")
+        newID = self.sessionID(self.client)
+        self.assertNotEqual(newID, self.gameID)
+        self.assertNotIn(self.gameID, gameFeedback)
+        self.assertNotIn(newID, gameFeedback)
+        self.assertNoReward(self.html())
+
+    def test_independent_browser_feedback(self):
+        other = app.test_client()
+        other.post("/start")
+        otherID = self.sessionID(other)
+        self.submit()
+        self.assertNotIn("Answer accepted.", self.html(other))
+        other.post("/skip", data={"gameID": otherID, "questionNumber": 1})
+        self.assertIn("Question skipped.", self.html(other))
+        self.assertIn("Answer: France", self.html())
+        self.client.post("/start")
+        self.assertIn("Question skipped.", self.html(other))
+
+    def test_stale_requests_preserve_feedback(self):
+        self.submit()
+        original = getGameFeedback(self.gameID).copy()
+        for route in ("/submit", "/skip"):
+            self.submit(route, questionNumber=1)
+            self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_duplicate_skip_preserves_feedback(self):
+        self.submit("/skip")
+        original = getGameFeedback(self.gameID).copy()
+        self.currentTime += QUESTION_TIME_LIMIT
+        self.submit("/skip", questionNumber=1)
+        self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_wrong_identifier_preserves_feedback(self):
+        self.submit()
+        original = getGameFeedback(self.gameID).copy()
+        for route in ("/submit", "/skip"):
+            self.submit(route, gameID="UNKNOWN")
+            self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_previous_expedition_request_does_not_create_feedback(self):
+        self.submit()
+        self.client.post("/start")
+        for route in ("/submit", "/skip"):
+            self.submit(route, questionNumber=1)
+        self.assertEqual(gameFeedback, {})
+
+    def test_missing_timer_preserves_feedback(self):
+        self.submit()
+        original = getGameFeedback(self.gameID).copy()
+        clearQuestionTimer(self.gameID)
+        for route in ("/submit", "/skip"):
+            self.submit(route)
+            self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_final_skip_feedback_retained(self):
+        for _ in range(MAX_QUESTIONS):
+            self.submit("/skip")
+        self.assertTrue(self.game.isGameOver())
+        self.assertEqual(getGameFeedback(self.gameID)["message"], "Question skipped.")
+        original = getGameFeedback(self.gameID).copy()
+        self.submit(questionNumber=0)
+        self.assertEqual(getGameFeedback(self.gameID), original)
+
+    def test_final_timeout_feedback_retained(self):
+        for _ in range(MAX_QUESTIONS):
+            self.currentTime += QUESTION_TIME_LIMIT
+            self.submit("/skip")
+        self.assertTrue(self.game.isGameOver())
+        self.assertEqual(getGameFeedback(self.gameID)["message"], "Time's up!")
+
+    def test_summit_feedback_reports_actual_capped_gain(self):
+        for answer in ("France", "Theremin", "Astatine", "Goblin shark", "Modern pentathlon", "Rambutan"):
+            self.submit(answer=answer)
+        self.assertTrue(self.game.isSummitReached())
+        feedback = getGameFeedback(self.gameID)
+        self.assertEqual(feedback["answer"], "Rambutan")
+        self.assertEqual(feedback["meters"], 400)
+        self.assertEqual(feedback["elevation"], MOUNTAIN_HEIGHT)
 
 
 if __name__ == "__main__":
