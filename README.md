@@ -355,9 +355,9 @@ Zenith/
     - [x] Webpage Structure and Templates
     - [x] Python Gameplay Integration
     - [x] Answer Submission and Validation
-    - [ ] Countdown Timer and Time Management
-    - [ ] Answer Feedback and Elevation Progression
-    - [ ] Expedition Results
+    - [x] Countdown Timer and Time Management
+    - [x] Answer Feedback and Elevation Progression
+    - [x] Expedition Results
     - [ ] User Interface and Styling
     - [ ] Integration Testing and Phase Completion
 - [ ] Testing and Refinement
