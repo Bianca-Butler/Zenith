@@ -123,6 +123,9 @@ def playGame():
         if game is None:
             return redirect(url_for("home"))
 
+        if game.isGameOver():
+            return redirect(url_for("expeditionResults"))
+
         if not hasQuestionTimer(gameID):
             return redirect(url_for("home"))
 
@@ -161,6 +164,9 @@ def submitAnswer():
         if game is None:
             return redirect(url_for("home"))
 
+        if game.isGameOver():
+            return redirect(url_for("expeditionResults"))
+
         if not hasQuestionTimer(session["gameID"]):
             return redirect(url_for("home"))
 
@@ -184,6 +190,7 @@ def submitAnswer():
 
         if game.isGameOver():
             clearQuestionTimer(session["gameID"])
+            return redirect(url_for("expeditionResults"))
         elif result.get("accepted", False) or result.get("skipped", False):
             resetQuestionTimer(session["gameID"])
 
@@ -197,6 +204,9 @@ def skipQuestion():
         
         if game is None:
             return redirect(url_for("home"))
+
+        if game.isGameOver():
+            return redirect(url_for("expeditionResults"))
 
         if not hasQuestionTimer(session["gameID"]):
             return redirect(url_for("home"))
@@ -214,7 +224,39 @@ def skipQuestion():
 
         if game.isGameOver():
             clearQuestionTimer(session["gameID"])
+            return redirect(url_for("expeditionResults"))
         elif result["skipped"]:
             resetQuestionTimer(session["gameID"])
     
     return redirect(url_for("playGame"))
+
+
+@app.route("/results")
+def expeditionResults():
+    with submissionLock:
+        game = getActiveGame()
+
+        if game is None:
+            return redirect(url_for("home"))
+
+        if not game.isGameOver():
+            return redirect(url_for("playGame"))
+
+        result = game.getResults()
+        feedback = getGameFeedback(session["gameID"])
+
+        return render_template(
+            "results.html",
+            summitReached=game.isSummitReached(),
+            elevation=game.getPlayerElevation(),
+            mountainHeight=MOUNTAIN_HEIGHT,
+            questionsAnswered=result.getQuestionsAnswered(),
+            questionsUnanswered=result.getQuestionsSkipped(),
+            averageResponseTime=round(result.getAverageResponseTime(), 2),
+            rarityCounts=result.getRarityBreakdown(),
+            message = feedback.get("message", None),
+            accepted = feedback.get("accepted", False),
+            answer = feedback.get("answer", None),
+            rarity = feedback.get("rarity", None),
+            meters = feedback.get("meters", 0)
+        )

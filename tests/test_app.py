@@ -1114,7 +1114,7 @@ class TestSubmissionIntegration(unittest.TestCase):
         response = self.client.get("/game")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.location, "/")
+        self.assertEqual(response.location, "/results")
 
     def test_submission_after_completion(self):
         for _ in range(MAX_QUESTIONS):
@@ -1199,7 +1199,7 @@ class TestSubmissionIntegration(unittest.TestCase):
             )
 
             self.assertEqual(response.status_code, 302)
-            self.assertEqual(response.location, "/game")
+            self.assertEqual(response.location, "/results" if index == len(answers) - 1 else "/game")
 
             self.assertEqual(
                 self.game.getPlayerElevation(),
@@ -1251,7 +1251,7 @@ class TestSubmissionIntegration(unittest.TestCase):
         response = self.client.get("/game")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.location, "/")
+        self.assertEqual(response.location, "/results")
 
 class TestTimerIntegration(unittest.TestCase):
     def setUp(self):
@@ -1853,6 +1853,236 @@ class TestFeedbackIntegration(unittest.TestCase):
         self.assertEqual(feedback["answer"], "Rambutan")
         self.assertEqual(feedback["meters"], 400)
         self.assertEqual(feedback["elevation"], MOUNTAIN_HEIGHT)
+
+
+
+class TestExpeditionResultsIntegration(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, app, "testing", app.testing)
+        app.testing = True
+        for mapping in (activeGames, questionStartTimes, gameFeedback):
+            patcher = patch.dict(mapping, {}, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.currentTime = 1000.0
+        clock = patch("app.monotonic", side_effect=lambda: self.currentTime)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.client = app.test_client()
+        self.client.post("/start")
+        self.gameID = self.sessionID(self.client)
+        self.game = activeGames[self.gameID]
+
+    def sessionID(self, client):
+        with client.session_transaction() as browserSession:
+            return browserSession["gameID"]
+
+    def submit(self, route="/skip", answer="", seconds=2):
+        self.currentTime += seconds
+        return self.client.post(route, data={
+            "gameID": self.gameID,
+            "questionNumber": self.game.getQuestionNumber(),
+            "answer": answer
+        })
+
+    def finish(self, count=MAX_QUESTIONS):
+        for _ in range(count):
+            response = self.submit()
+        return response
+
+    def summit(self):
+        for answer in ("France", "Theremin", "Astatine", "Goblin shark",
+                       "Modern pentathlon", "Rambutan"):
+            response = self.submit("/submit", answer)
+        return response
+
+    def resultsHTML(self):
+        response = self.client.get("/results")
+        self.assertEqual(response.status_code, 200)
+        return response.get_data(as_text=True)
+
+    def assertStat(self, html, label, value):
+        import re
+        self.assertRegex(html, rf"<dt>{re.escape(label)}</dt>\s*<dd>{re.escape(str(value))}</dd>")
+
+    def assertRedirect(self, response, path):
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, path)
+
+    def test_results_without_session(self):
+        self.assertRedirect(app.test_client().get("/results"), "/")
+
+    def test_results_unknown_session(self):
+        with self.client.session_transaction() as browserSession:
+            browserSession["gameID"] = "UNKNOWN"
+        self.assertRedirect(self.client.get("/results"), "/")
+
+    def test_results_rejects_post(self):
+        self.assertEqual(self.client.post("/results").status_code, 405)
+
+    def test_unfinished_results_redirect(self):
+        self.assertRedirect(self.client.get("/results"), "/game")
+
+    def test_unfinished_results_preserves_state(self):
+        self.submit("/submit", "France")
+        timer = questionStartTimes[self.gameID]
+        feedback = getGameFeedback(self.gameID).copy()
+        self.assertRedirect(self.client.get("/results"), "/game")
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(questionStartTimes[self.gameID], timer)
+        self.assertEqual(getGameFeedback(self.gameID), feedback)
+
+    def test_final_skip_redirect(self):
+        self.assertRedirect(self.finish(), "/results")
+
+    def test_final_answer_at_question_limit_redirect(self):
+        self.finish(MAX_QUESTIONS - 1)
+        self.assertRedirect(self.submit("/submit", "Kakapo"), "/results")
+        html = self.resultsHTML()
+        self.assertIn("Expedition Complete!", html)
+        self.assertIn("Final Elevation: 500 / 2500 m", html)
+        self.assertIn("Answer: Kakapo", html)
+        self.assertStat(html, "Questions Answered", 1)
+        self.assertStat(html, "Questions Unanswered", 9)
+
+    def test_summit_redirect(self):
+        self.assertRedirect(self.summit(), "/results")
+
+    def test_completed_game_redirect(self):
+        self.finish()
+        self.assertRedirect(self.client.get("/game"), "/results")
+
+    def test_all_skipped_results(self):
+        self.finish()
+        html = self.resultsHTML()
+        self.assertIn("Expedition Complete!", html)
+        self.assertNotIn("Summit Reached!", html)
+        self.assertIn("Final Elevation: 0 / 2500 m", html)
+        self.assertStat(html, "Questions Answered", 0)
+        self.assertStat(html, "Questions Unanswered", MAX_QUESTIONS)
+        for rarity in ("Common", "Uncommon", "Rare", "Epic", "Legendary"):
+            self.assertStat(html, rarity, 0)
+
+    def test_summit_results(self):
+        self.summit()
+        html = self.resultsHTML()
+        self.assertIn("Summit Reached!", html)
+        self.assertNotIn("Expedition Complete!", html)
+        self.assertIn("Final Elevation: 2500 / 2500 m", html)
+        self.assertStat(html, "Questions Answered", 6)
+        self.assertStat(html, "Questions Unanswered", 0)
+        for rarity, count in (("Common", 1), ("Uncommon", 0), ("Rare", 0),
+                              ("Epic", 0), ("Legendary", 5)):
+            self.assertStat(html, rarity, count)
+
+    def test_average_response_time_includes_skips(self):
+        self.submit("/submit", "France", seconds=12)
+        self.finish(MAX_QUESTIONS - 1)
+        self.assertStat(self.resultsHTML(), "Average Response Time", "3.0 seconds")
+
+    def test_average_response_time_rounded(self):
+        self.submit("/submit", "France", seconds=3.234)
+        self.finish(MAX_QUESTIONS - 1)
+        self.assertStat(self.resultsHTML(), "Average Response Time", "2.12 seconds")
+
+    def test_final_skip_feedback(self):
+        self.finish()
+        html = self.resultsHTML()
+        self.assertIn("Final Question Feedback", html)
+        self.assertIn("Question skipped.", html)
+        for text in ("<p>Answer:", "Rarity:", "Elevation gained:"):
+            self.assertNotIn(text, html)
+
+    def test_final_timeout_via_skip(self):
+        from html import unescape
+        self.finish(MAX_QUESTIONS - 1)
+        self.assertRedirect(self.submit(seconds=QUESTION_TIME_LIMIT), "/results")
+        html = unescape(self.resultsHTML())
+        self.assertIn("Time's up!", html)
+        self.assertNotIn("Question skipped.", html)
+        self.assertStat(html, "Questions Unanswered", MAX_QUESTIONS)
+
+    def test_final_timeout_via_answer(self):
+        from html import unescape
+        self.finish(MAX_QUESTIONS - 1)
+        self.assertRedirect(self.submit("/submit", "Kakapo", seconds=35), "/results")
+        html = unescape(self.resultsHTML())
+        self.assertIn("Time's up!", html)
+        self.assertNotIn("Answer: Kakapo", html)
+        self.assertStat(html, "Questions Answered", 0)
+        self.assertStat(html, "Average Response Time", "4.8 seconds")
+
+    def test_final_summit_feedback_capped_gain(self):
+        self.summit()
+        html = self.resultsHTML()
+        for text in ("Final Question Feedback", "Answer accepted.", "Answer: Rambutan",
+                     "Rarity: Legendary", "Elevation gained: 400 m"):
+            self.assertIn(text, html)
+        self.assertEqual(html.count('id="feedback"'), 1)
+        self.assertEqual(html.count("Final Question Feedback"), 1)
+
+    def test_missing_feedback_hides_section(self):
+        self.finish()
+        clearGameFeedback(self.gameID)
+        html = self.resultsHTML()
+        self.assertNotIn("Final Question Feedback", html)
+        self.assertNotIn('id="feedback"', html)
+
+    def test_results_refresh_preserves_statistics_and_feedback(self):
+        self.summit()
+        original = self.resultsHTML()
+        history = list(self.game.getResults().getAnswerHistory())
+        feedback = getGameFeedback(self.gameID).copy()
+        self.currentTime += 100
+        self.assertEqual(self.resultsHTML(), original)
+        self.assertEqual(self.game.getResults().getAnswerHistory(), history)
+        self.assertEqual(getGameFeedback(self.gameID), feedback)
+        self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_duplicate_final_submissions_preserve_results(self):
+        self.finish(MAX_QUESTIONS - 1)
+        data = {"gameID": self.gameID, "questionNumber": MAX_QUESTIONS, "answer": "Kakapo"}
+        self.client.post("/submit", data=data)
+        original = self.resultsHTML()
+        history = list(self.game.getResults().getAnswerHistory())
+        feedback = getGameFeedback(self.gameID).copy()
+        for route in ("/submit", "/skip"):
+            with self.subTest(route=route):
+                self.assertRedirect(self.client.post(route, data=data), "/results")
+                self.assertEqual(self.resultsHTML(), original)
+                self.assertEqual(self.game.getResults().getAnswerHistory(), history)
+                self.assertEqual(getGameFeedback(self.gameID), feedback)
+                self.assertFalse(hasQuestionTimer(self.gameID))
+
+    def test_restart_resets_results_and_feedback(self):
+        self.summit()
+        self.assertRedirect(self.client.post("/start"), "/game")
+        newID = self.sessionID(self.client)
+        self.assertNotEqual(newID, self.gameID)
+        newGame = activeGames[newID]
+        self.assertEqual(newGame.getResults().getAnswerHistory(), [])
+        self.assertEqual(newGame.getPlayerElevation(), STARTING_ELEVATION)
+        self.assertEqual(newGame.getQuestionNumber(), 1)
+        self.assertEqual(getRemainingTime(newID), QUESTION_TIME_LIMIT)
+        self.assertEqual(getGameFeedback(newID), {})
+        self.assertRedirect(self.client.get("/results"), "/game")
+
+    def test_results_session_isolation(self):
+        other = app.test_client()
+        other.post("/start")
+        otherID = self.sessionID(other)
+        self.summit()
+        original = self.resultsHTML()
+        self.assertRedirect(other.get("/results"), "/game")
+        for number in range(1, MAX_QUESTIONS + 1):
+            other.post("/skip", data={"gameID": otherID, "questionNumber": number})
+        html = other.get("/results").get_data(as_text=True)
+        self.assertIn("Final Elevation: 0 / 2500 m", html)
+        self.assertNotIn("Answer: Rambutan", html)
+        self.assertEqual(self.resultsHTML(), original)
+        other.post("/start")
+        self.assertEqual(self.resultsHTML(), original)
 
 
 if __name__ == "__main__":
