@@ -9,34 +9,84 @@
     <script src="{{ url_for('static', filename='js/game.js') }}" defer></script>
 </head>
 
-<body>
-    <h1>Question {{ questionNumber }} of {{ maxQuestions }}</h1>
-    <h2>{{ questionText }}</h2>
-    <p>Time Remaining: <span id="timer">{{ timeRemaining }}</span> seconds</p>
-    <p>Elevation: <span id="elevation">{{ elevation }}</span> / <span id="mountainHeight">{{ mountainHeight }}</span> m</p>
-    <form action="/submit" method="POST">
-        <input type="hidden" name="questionNumber"
-        value="{{ questionNumber }}">
-        <input type="hidden" name="gameID" value="{{ gameID }}">
-        <label for="answer">Your Answer: </label>
-        <input type="text" id="answer" name="answer" placeholder="Enter your answer">
-        <button type="submit">Submit Answer</button>
-    </form>
-    <form id="skipForm" action="{{ url_for('skipQuestion') }}" method="POST">
-        <input type="hidden" name="questionNumber"
-        value="{{ questionNumber }}">
-        <input type="hidden" name="gameID" value="{{ gameID }}">
-        <button type="submit">Skip Question</button>
-    </form>
-    <div id="feedback">
-        {% if message %}
-            <p>{{ message }}</p>
-            {% if accepted %}
-                <p>Answer: {{ answer }}</p>
-                <p>Rarity: {{ rarity }}</p>
-                <p>Elevation gained: {{ meters }} m</p>
-            {% endif %}
-        {% endif %}
-    </div>
+<body class="game-page">
+    <main class="expedition">
+
+        <!-- Mountain Environment -->
+        <div class="mountain-environment" aria-hidden="true"></div>
+
+        <!-- Heads-Up Display -->
+        <header class="game-hud">
+            <div class="current-elevation">
+                <p>Elevation</p>
+                <p><span id="elevation">{{ elevation }}</span> m</p>
+            </div>
+
+            <div class="question-progress">
+                <h1>Question {{ questionNumber }} of {{ maxQuestions }}</h1>
+            </div>
+
+            <div class="summit-target">
+                <p>Summit</p>
+                <p><span id="mountainHeight">{{ mountainHeight }}</span> m</p>
+            </div>
+        </header>
+
+        <!-- Question Panel -->
+        <section class="question-panel">
+            <h2>{{ questionText }}</h2>
+        </section>
+
+        <!-- Player Character -->
+        <div class="explorer-stage" aria-hidden="true">
+            <img
+                class="explorer pixel-art"
+                src="{{ url_for('static', filename='images/characters/explorer-idle.png') }}"
+                alt=""
+            >
+        </div>
+
+        <!-- Elevation Indicator -->
+        <div class="elevation-ruler" aria-hidden="true"></div>
+
+        <!-- Gameplay Controls -->
+        <section class="game-controls">
+
+            <div class="timer-panel">
+                <p>Time Remaining: <span id="timer">{{ timeRemaining }}</span> seconds</p>
+            </div>
+
+            <form class="answer-form" action="/submit" method="POST">
+                <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
+                <input type="hidden" name="gameID" value="{{ gameID }}">
+
+                <label for="answer">Your Answer:</label>
+                <input type="text" id="answer" name="answer" placeholder="Enter your answer">
+
+                <button type="submit">Submit Answer</button>
+            </form>
+
+            <form class="skip-form" id="skipForm" action="{{ url_for('skipQuestion') }}" method="POST">
+                <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
+                <input type="hidden" name="gameID" value="{{ gameID }}">
+
+                <button type="submit">Skip Question</button>
+            </form>
+
+            <!-- Answer Feedback -->
+            <div id="feedback" class="game-feedback" aria-live="polite">
+                {% if message %}
+                    <p>{{ message }}</p>
+                    {% if accepted %}
+                        <p>Answer: {{ answer }}</p>
+                        <p>Rarity: {{ rarity }}</p>
+                        <p>Elevation gained: {{ meters }} m</p>
+                    {% endif %}
+                {% endif %}
+            </div>
+
+        </section>
+
+    </main>
 </body>
 </html>
