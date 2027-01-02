@@ -1,34 +1,26 @@
 # Zenith
 
-**Project Status:** In Development
+![A pixel-art climber overlooking snow-covered peaks at sunrise](static/images/home-banner.svg)
 
-## Overview
+**In development · Phase 5 — Web Application and Gameplay Experience**
 
-Zenith is a trivia adventure in which players climb a mountain by thinking of uncommon answers to open-ended questions. Every accepted answer moves the player upward, with rarer answers rewarding greater elevation.
+Zenith is a browser-based trivia adventure. Reach a **2,500-meter summit** in up to **10 questions** by finding uncommon answers to open-ended prompts.
 
-The objective is to reach the summit within a limited number of questions by balancing trivia knowledge and strategic thinking.
+For example, both *France* and *San Marino* answer “Name a country in Europe.” France earns 100 meters. San Marino earns 500. With 30 seconds on the clock, do you take the safe answer or keep thinking?
 
-Zenith is currently playable as a Python command-line prototype. A browser-based implementation is under development using Flask, HTML, CSS, and JavaScript, with a Daily Expedition game mode planned for a future release.
+## How to play
 
-## Gameplay
+1. Select **Start Expedition** to begin at 0 m.
+2. Type an answer and select **Climb**. You can retry blank or unrecognized answers while the original countdown continues.
+3. Watch the climber ascend as the game reveals your answer’s rarity and updates the elevation counter and ruler.
+4. Review the feedback at your own pace. Select **Next Question** to start a fresh 30-second countdown.
+5. Reach the summit or finish the tenth question, then select **View Results** to review your expedition.
 
-Players embark on an expedition to reach the summit of a 2,500-meter mountain by answering a series of trivia questions.
+Each question accepts one answer. Skipping or running out of time marks the question unanswered and awards zero meters. You never lose elevation.
 
-- Each expedition consists of a maximum of 10 questions.
-- Players can submit one accepted answer per question.
-- Unrecognized or blank answers allow additional attempts.
-- Players can skip questions without losing elevation.
-- Elevation gained is determined by the rarity of the accepted answer.
-- Rarer answers award greater elevation.
-- Answer rarity and elevation rewards are displayed immediately.
-- Players do not lose previously gained elevation.
-- The expedition ends when the player reaches the summit or completes all available expedition questions.
+### Rarity rewards
 
-### Rarity System
-
-Each accepted answer belongs to one of five rarity classifications.
-
-| Rarity | Elevation Reward |
+| Rarity | Elevation gained |
 | --- | ---: |
 | Common | 100 m |
 | Uncommon | 200 m |
@@ -36,138 +28,67 @@ Each accepted answer belongs to one of five rarity classifications.
 | Epic | 400 m |
 | Legendary | 500 m |
 
-Elevation rewards are capped at the mountain's summit.
+Elevation stops at 2,500 m. To reach the summit in ten questions, you need an average gain of 250 m per question.
 
 ## Features
 
-### Implemented
+- **Mountain ascent.** Layered SVG scenery scrolls at different speeds as you climb. A summit flag marks your destination.
+- **Answer feedback.** Color-coded cards, particles and glow effects reveal rarity. Feedback remains visible until you continue. The game respects reduced-motion preferences.
+- **Expedition results.** Review final elevation, the last question, answered and unanswered counts, average response time and the rarity breakdown. Animation and feedback review time are excluded from response statistics.
+- **Session management.** Each browser session has its own expedition. Flask checks deadlines and rejects stale or duplicate submissions. Refreshing a question preserves its deadline.
+- **Navigation.** Restart from the results page or return home. Leaving an unfinished expedition requires confirmation. Opening the dialog keeps the countdown running.
 
-#### Core Gameplay
+## Technology
 
-- Functional command-line prototype
-- Open-ended trivia questions
-- 10 questions with 143 accepted answers
-- Five-tier rarity classification system
-- Rarity-based elevation rewards
-- Answer validation and input normalization
-- Question skipping and retry functionality
-- Immediate answer rarity feedback
-- Summit detection and expedition completion
-- Individual question response time tracking
-- Expedition results and performance statistics
-- Answer history tracking
-- Replay functionality
-- JSON-based question management and validation
+| Area | Tools |
+| --- | --- |
+| Game logic and server | Python, Flask |
+| Interface | Jinja2, HTML, CSS, vanilla JavaScript, SVG |
+| Data | JSON question bank and in-memory expedition state |
+| Automated testing | Python unittest, unittest.mock, Flask test client |
 
-#### Web Application
+## Run locally
 
-- Flask application initialization and routing
-- Homepage, gameplay, and results templates
-- Dynamic HTML rendering using Jinja
-- Browser-based expedition initialization
-- Session-based expedition management
-- UUID-based expedition identification
-- Independent game instances across browser sessions
-- Server-side game state management
-- Dynamic question and elevation display
-- Integration with the existing Python gameplay system
-- Environment-based secret key configuration
-- CSS and JavaScript file connections
-
-#### Testing
-
-- Automated unit testing
-- Automated integration testing
-- Flask route and template testing
-- Session and game state management testing
-- Independent expedition verification
-
-### In Development
-
-- Browser-based answer submission and validation
-- Browser-based question skipping
-- 30-second question countdown timer
-- Automatic handling of unanswered questions
-- Dynamic answer feedback and elevation progression
-- Browser-based expedition results and replay
-- User interface design and styling
-
-### Planned
-
-- Daily Expedition game mode
-- Interactive mountain progression visualization
-- Post-expedition answer review
-- Expanded trivia question bank
-- Public deployment
-
-## Technology Stack
-
-### Backend
-
-- Python
-- Flask
-
-### Frontend
-
-- HTML
-- Jinja2
-- CSS (stylesheet established; styling pending)
-- JavaScript (script file established; functionality pending)
-
-### Data Storage
-
-- JSON
-- In-memory expedition state storage
-
-### Testing
-
-- Python unittest
-- unittest.mock
-- Flask Test Client
-
-### Development Tools
-
-- Visual Studio Code
-- Git
-- GitHub
-- Python Virtual Environments
-- pip
-
-## Getting Started
-
-Zenith supports a functional command-line prototype and a browser-based application currently under development.
-
-The command-line prototype uses Python's standard library. The web application and complete automated test suite require the additional dependencies listed in `requirements.txt`.
-
-### Prerequisites
-
-- Python 3.12 or higher (recommended)
-- pip
-- Git (if cloning the repository)
-
-### Installation
-
-Clone the repository.
+Python 3.12 or newer is recommended. You’ll also need pip and Git to follow the steps below.
 
 ```bash
 git clone https://github.com/Bianca-Butler/Zenith.git
+cd Zenith
+python -m venv .venv
 ```
 
-Navigate to the project directory.
+### Windows PowerShell
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:ZENITH_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+python -m flask --app app run
+```
+
+### macOS and Linux
+
+If your system uses `python3`, use `python3 -m venv .venv` when creating the environment.
 
 ```bash
-cd Zenith
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export ZENITH_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+python -m flask --app app run
 ```
 
-### Running the Command-Line Prototype
+Open [Zenith on localhost](http://127.0.0.1:5000/) and select **Start Expedition**. Press `Ctrl+C` in the terminal to stop Flask.
 
-From the project's root directory, run the following command.
+The temporary key signs Flask session cookies. Generate a key when starting in a new terminal and keep it out of version control. Restarting the server clears active expeditions held in memory.
+
+### Command-line prototype
+
+The original Python prototype uses the standard library. Run it from the project root.
 
 ```bash
 python -m src.main
 ```
 
-### Command-Line Controls
 
 | Input | Action |
 | --- | --- |
@@ -177,202 +98,47 @@ python -m src.main
 | `no` or `n` | Exit the game when prompted |
 | Enter | Confirm input |
 
-### Setting Up the Web Application
-
-Create a virtual environment.
-
-```bash
-python -m venv .venv
-```
-
-Activate the virtual environment.
-
-**Windows (PowerShell)**
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-**macOS/Linux**
-
-```bash
-source .venv/bin/activate
-```
-
-Install the required dependencies.
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-### Environment Configuration
-
-The Flask application requires a secret key to sign session cookies.
-
-Generate a temporary secret key for the current terminal session.
-
-**Windows (PowerShell)**
-
-```powershell
-$env:ZENITH_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-**macOS/Linux**
-
-```bash
-export ZENITH_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
-```
-
-The secret key must be configured before starting the application. Keep the generated key private and exclude it from version control.
-
-### Running the Web Application
-
-Start the Flask development server.
-
-```bash
-python -m flask --app app run
-```
-
-Open the following address in a web browser.
-
-```text
-http://127.0.0.1:5000/
-```
-
-Select **Start Expedition** to initialize a new expedition and display the first trivia question.
-
-The browser application currently supports expedition initialization, independent session management, and dynamic question rendering. Answer submission, countdown functionality, and expedition completion are still under development.
-
-Active expeditions are stored in server memory and are cleared when the development server restarts.
-
-Press `Ctrl + C` in the terminal to stop the development server.
 
 ## Testing
 
-Zenith currently includes 159 automated tests covering individual components, gameplay mechanics, data validation, exception handling, template rendering, HTTP routing, session management, and integration between the web application and core gameplay systems.
+The latest local run passed **300 of 300 automated tests**. Coverage includes question loading, answer validation, scoring, timing, Flask routes, templates, session isolation, feedback transitions and expedition abandonment.
 
-### Test Suite
-
-| Component | Tests |
-| --- | ---: |
-| Question | 8 |
-| Player | 5 |
-| QuestionBank | 8 |
-| Game | 14 |
-| GameResults | 13 |
-| Game Integration | 9 |
-| Data Loader | 19 |
-| Core Integration | 12 |
-| Main Application | 4 |
-| Flask Application | 8 |
-| Gameplay Template | 17 |
-| Results Template | 14 |
-| Static Files | 2 |
-| Game State Management | 6 |
-| Gameplay Integration | 20 |
-| **Total** | **159** |
-
-### Running Tests
-
-Install the required dependencies and activate the virtual environment before running the complete automated test suite from the project's root directory.
+Run the suite from the project root with the virtual environment active and dependencies installed.
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-### Latest Test Results
+Separate browser checks covered desktop, tablet and mobile layouts, reduced motion, summit progression and navigation. Manual playthroughs verified a five-answer summit climb and both exit dialog actions.
 
-| Metric | Result |
-| --- | ---: |
-| Tests Executed | 159 |
-| Tests Passed | 159 |
-| Failures | 0 |
-| Errors | 0 |
-| Pass Rate | 100% |
+## Project structure
 
-## Project Structure
-
-```text
-Zenith/
-├── data/
-│   └── questions.json
-├── src/
-│   ├── __init__.py
-│   ├── config.py
-│   ├── data_loader.py
-│   ├── game.py
-│   ├── game_results.py
-│   ├── main.py
-│   ├── player.py
-│   ├── question.py
-│   └── question_bank.py
-├── static/
-│   ├── css/
-│   │   └── style.css
-│   └── js/
-│       └── game.js
-├── templates/
-│   ├── game.html
-│   ├── index.html
-│   └── results.html
-├── tests/
-│   ├── __init__.py
-│   ├── test_app.py
-│   ├── test_core_integration.py
-│   ├── test_data_loader.py
-│   ├── test_game.py
-│   ├── test_game_integration.py
-│   ├── test_game_results.py
-│   ├── test_main.py
-│   ├── test_player.py
-│   ├── test_question.py
-│   └── test_question_bank.py
-├── .gitignore
-├── app.py
-├── README.md
-└── requirements.txt
-```
-
-| File or Directory | Description |
+| Path | Purpose |
 | --- | --- |
-| `data/` | Stores trivia questions, accepted answers, and rarity classifications. |
-| `src/` | Contains the core gameplay logic, data loading, configuration, and command-line interface. |
-| `static/` | Contains CSS stylesheets and JavaScript files. |
-| `templates/` | Contains HTML templates rendered using Jinja. |
-| `tests/` | Contains automated unit, integration, and application-level tests. |
-| `app.py` | Manages Flask initialization, HTTP routing, browser sessions, and gameplay integration. |
-| `requirements.txt` | Lists Python package dependencies and their versions. |
+| [app.py](app.py) | Flask routes, sessions, timers and pending feedback |
+| [src/](src/) | Game logic, player state, results, configuration and command-line entry point |
+| [data/questions.json](data/questions.json) | Prompts and accepted answers grouped by rarity |
+| [templates/](templates/) | Homepage, expedition and results templates |
+| [static/css/](static/css/) | Shared and expedition styles |
+| [static/js/game.js](static/js/game.js) | Countdown, ascent animations and gameplay interactions |
+| [static/images/](static/images/) | Pixel-art climber, scenery and homepage banner |
+| [tests/](tests/) | Unit and integration tests |
+| [requirements.txt](requirements.txt) | Python dependencies |
 
-## Development Roadmap
+## Development roadmap
 
-- [x] Phase 1 - Project Planning
-- [x] Phase 2 - Technical Planning
-- [x] Phase 3 - Project Setup and Initialization
-- [x] Phase 4 - Core Game Development
-- [ ] Phase 5 - Web Application Development
-    - [x] Flask Environment Setup
-    - [x] Flask Application Initialization
-    - [x] Webpage Structure and Templates
-    - [x] Python Gameplay Integration
-    - [x] Answer Submission and Validation
-    - [x] Countdown Timer and Time Management
-    - [x] Answer Feedback and Elevation Progression
-    - [x] Expedition Results
-    - [ ] User Interface and Styling
-    - [ ] Integration Testing and Phase Completion
-- [ ] Testing and Refinement
-- [ ] Deployment
+- [x] Phase 1 — Game design
+- [x] Phase 2 — Technical planning
+- [x] Phase 3 — Project setup and initialization
+- [x] Phase 4 — Core game development
+- [ ] Phase 5 — Web application and gameplay experience
+  - [x] Flask integration, timed questions and expedition results
+  - [x] Homepage and gameplay interface
+  - [x] Continuous ascent, rarity effects and persistent feedback
+  - [x] Home navigation and exit confirmation
+  - [ ] Results page styling and final visual refinements
+  - [ ] Final integration review
+- [ ] Phase 6 — Testing and refinement
+- [ ] Phase 7 — Deployment
 
-## Project Status
-
-Zenith has completed its core game development stage and is currently undergoing web application development.
-
-A functional command-line prototype has been developed in Python, featuring rarity-based elevation rewards, answer validation, expedition statistics, response time tracking, JSON-based question management, and replay functionality.
-
-The existing Python gameplay system has been integrated with Flask to support browser-based expedition initialization, independent player sessions, server-side game state management, and dynamic HTML rendering.
-
-The project currently includes 159 passing automated tests alongside manual command-line and browser testing.
-
-Development will continue with browser-based answer submission, validation, question progression, countdown functionality, expedition results, and user interface design.
-
-This repository will be updated throughout the development process.
+Future plans include a Daily Expedition mode, a larger question bank and post-expedition answer review.
