@@ -1,0 +1,574 @@
+/* Gameplay only. The scene grows on tall screens and scrolls on short ones. */
+.trail {
+    margin: 0;
+    background: #243f46;
+    color: #e8eff4;
+    font: 16px/1.35 Arial, sans-serif;
+}
+.trail * { box-sizing: border-box; }
+.trail main {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+}
+.landscape {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(#82b7c9, #cce7eb 65%);
+}
+.trail header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin: 0.8em 1.6% 0 0.6%;
+}
+.trail header > div, .trail section {
+    background: #223f44f7;
+    box-shadow: 0.28em 0.28em #203d4350;
+}
+.trail header > div {
+    padding: 1em;
+    min-width: 7.4em;
+    font: bold 0.58em/1.3 monospace;
+    text-transform: uppercase;
+}
+.trail header strong {
+    display: block;
+    margin-top: .35em;
+    font-size: 1.65em;
+    text-transform: none;
+}
+.trail .progress {
+    text-align: center;
+    background: #dfedf2e8;
+    color: #263f46;
+    box-shadow: none;
+    font-weight: 400;
+    padding: .85em;
+}
+.progress div { display: flex; gap: .2em; margin-bottom: .45em; }
+.progress i { width: .9em; height: 1em; border: 1px solid; }
+.progress .filled { background: #edb16b; }
+.trail section {
+    margin: max(1.4em, 10dvh) 15.5% 0 11%;
+    padding: 1.1em 1.1em 1.55em;
+}
+.trail h1, .trail h2, .trail p { margin: 0; }
+.trail h1 { font: bold .74em/1.4 monospace; text-transform: uppercase; letter-spacing: .14em; }
+.trail h2 { font: bold 1.25em/1.25 Arial,sans-serif; margin: .48em 0 .55em; }
+.trail p { font-weight: bold; font-size: .69em; }
+.route { flex: 1; padding: 1.45em 0 1.6em 12.8%; }
+.route img { display: block; width: 2.9em; image-rendering: pixelated; }
+.trail aside {
+    position: absolute;
+    right: 1%;
+    top: max(18%, 6.5em);
+    bottom: 1em;
+    width: 4%;
+    border-right: 1px solid #395563;
+    color: #203c49;
+}
+.trail aside span {
+    position: absolute;
+    right: 0;
+    width: 100%;
+    border-top: 1px solid #506d80;
+    font: .53em/1 monospace;
+    padding-top: .35em;
+    text-align: right;
+    white-space: nowrap;
+    min-width: 4em;
+}
+.trail aside b {
+    margin-right: 2.25em;
+    position: absolute;
+    right: 0;
+    transform: translate(0,50%);
+    border: .28em solid transparent;
+    border-right: .55em solid #cc5739;
+}
+.dock, .dock form { display: flex; align-items: center; gap: .53em; }
+.dock { background: #244449; padding: .8em .85em .8em .32em; }
+.dock form:first-of-type { flex: 1; min-width: 0; }
+.clock {
+    border: 2px solid #aeccd2;
+    border-radius: 50%;
+    width: 2.55em;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    font: bold .95em monospace;
+}
+.trail #answer {
+    flex: 1;
+    min-width: 0;
+    height: 3.2em;
+    background: #f6f8fb;
+    border: 2px solid #87b5b9;
+    border-radius: .9em;
+    padding: 0 .85em;
+    font: .875em Arial,sans-serif;
+    color: #243f46;
+}
+.trail #answer::placeholder { color: #60747e; }
+.trail button {
+    font: bold .78em monospace;
+    text-transform: uppercase;
+    background: #acd0d6;
+    color: #203d43;
+    border: 0;
+    border-radius: 0;
+    padding: 0 .8em;
+    height: 3.15em;
+    box-shadow: 0 .23em #668c90;
+    cursor: pointer;
+}
+.trail button:hover { background: #d4e9eb; }
+.trail :focus-visible { outline: 3px solid #ffc579; outline-offset: 2px; }
+.trail footer {
+    background: #d1e0ef;
+    color: #203c49;
+    text-align: center;
+    font-size: .72em;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding-inline: .4em;
+    overflow-wrap: anywhere;
+}
+.trail footer nav { justify-self: start; }
+.trail footer .home-link {
+    background: transparent;
+    box-shadow: none;
+    font: bold 1em monospace;
+    text-transform: none;
+    height: auto;
+}
+.trail footer .home-link:is(:hover, :focus-visible) {
+    outline-color: #203c49;
+    background: #acd0d6;
+}
+#exitDialog {
+    margin: auto;
+    width: min(26em, 94vw);
+    padding: 1.2em;
+    border: 3px solid #acd0d6;
+    background: #16333d;
+    color: #f4f8fc;
+    text-align: center;
+}
+#exitDialog::backdrop { background: #10293799; }
+#exitDialog p { font-size: .9em; }
+#exitDialog form {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 1em;
+    margin-top: 1.4em;
+}
+#exitDialog button { min-height: 44px; }
+#exitDialog button[type="submit"] { background: #edb16b; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (min-width: 900px) {
+    .trail { font-size: clamp(16px, 1.5vw, 22px); }
+}
+@media (max-width: 620px) {
+    .trail { font-size: 14px; }
+    .trail section { margin: 8dvh 15% 0 6%; }
+    .trail aside { right: 2%; }
+    .trail aside span { font-size: 8px; }
+    .trail header { margin-inline: 2%; }
+    .dock { padding: .8em .45em; }
+    .dock, .dock form { gap: .4em; }
+    .trail #answer { font-size: 16px; height: 44px; }
+    .trail button { height: 44px; }
+    .trail footer { font-size: 12px; }
+    .trail footer .home-link { padding-inline: .35em; }
+}
+
+
+/* Elevation Ruler Markings */
+
+.trail aside span:nth-child(1) {
+    bottom: 0%;
+}
+
+.trail aside span:nth-child(2) {
+    bottom: 20%;
+}
+
+.trail aside span:nth-child(3) {
+    bottom: 40%;
+}
+
+.trail aside span:nth-child(4) {
+    bottom: 60%;
+}
+
+.trail aside span:nth-child(5) {
+    bottom: 80%;
+}
+
+.trail aside span:nth-child(6) {
+    bottom: 100%;
+}
+
+
+/* ==============================
+    Character-Based Feedback
+   ============================== */
+
+.trail .route {
+    display: flex;
+    align-items: flex-start;
+    gap: 1em;
+    padding-right: 12%;
+}
+
+.trail .route img {
+    flex-shrink: 0;
+}
+
+.answer-feedback {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.reward-card,
+.feedback-message {
+    position: relative;
+    background-color: #16333D;
+    color: #FFFFFF;
+    padding: 12px 18px;
+    border-left: 4px solid var(--reward-color, #FFFFFF);
+    box-shadow: 4px 4px 0 #10293755;
+    overflow-wrap: anywhere;
+}
+
+.reward-card {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 18px;
+}
+
+.reward-details {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.reward-rarity {
+    color: var(--reward-color);
+    font-family: monospace;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.reward-answer {
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.reward-meters {
+    color: var(--reward-color);
+    font-family: monospace;
+    font-size: 24px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* Feedback Pointer */
+
+.reward-card::before,
+.feedback-message::before {
+    content: "";
+    position: absolute;
+    right: 100%;
+    top: 24px;
+    border: 7px solid transparent;
+    border-right-color: var(--reward-color, #FFFFFF);
+}
+
+/* Rarity Colors */
+
+.common {
+    --reward-color: #FFFFFF;
+}
+
+.uncommon {
+    --reward-color: #79E59B;
+}
+
+.rare {
+    --reward-color: #70BFFF;
+}
+
+.epic {
+    --reward-color: #CE92FF;
+}
+
+.legendary {
+    --reward-color: #FFDA77;
+}
+
+/* Other Feedback Messages */
+
+.feedback-message {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+
+/* ==============================
+    Reward Animations
+   ============================== */
+
+.reward-card { --pop-scale: 1.03; }
+
+.ascending .reward-card {
+    animation: rewardReveal .65s ease-out;
+}
+
+@keyframes rewardReveal {
+    from { opacity: 0; transform: translateY(6px) scale(.92); }
+    55% { opacity: 1; transform: scale(var(--pop-scale)); }
+    to { transform: scale(1); }
+}
+
+/* Rarity Animation Strength */
+
+.uncommon {
+    --pop-scale: 1.07;
+}
+
+.rare {
+    --pop-scale: 1.09;
+}
+
+.epic {
+    --pop-scale: 1.11;
+}
+
+.legendary {
+    --pop-scale: 1.13;
+}
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+    .reward-card {
+        animation: none;
+    }
+}
+
+
+/* ==============================
+    Rarity Glow Effects
+   ============================== */
+
+.reward-card.uncommon {
+    box-shadow: 0 0 8px #79E59B55;
+}
+
+.reward-card.rare {
+    box-shadow: 0 0 12px #70BFFF77;
+}
+
+.reward-card.epic {
+    box-shadow: 0 0 18px #CE92FF99;
+}
+
+.reward-card.legendary {
+    box-shadow:
+        0 0 12px #FFDA77AA,
+        0 0 24px #FFDA7766;
+}
+
+
+/* ==============================
+    Pixel Particle Effects
+   ============================== */
+
+.reward-card.rare::after,
+.reward-card.epic::after,
+.reward-card.legendary::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    background-color: transparent;
+    color: var(--reward-color);
+    pointer-events: none;
+    opacity: 0;
+}
+
+.ascending .reward-card::after {
+    animation: particleBurst 1.2s ease-out 0.3s;
+}
+
+
+/* Rare Particles */
+
+.reward-card.rare::after {
+    box-shadow:
+        -50px -42px currentColor,
+        50px -42px currentColor,
+        -40px 42px currentColor,
+        40px 42px currentColor;
+}
+
+
+/* Epic Particles */
+
+.reward-card.epic::after {
+    box-shadow:
+        -70px -45px currentColor,
+        -25px -55px currentColor,
+        25px -55px currentColor,
+        70px -45px currentColor,
+        -60px 45px currentColor,
+        60px 45px currentColor;
+}
+
+
+/* Legendary Particles */
+
+.reward-card.legendary::after {
+    box-shadow:
+        -100px -45px currentColor,
+        -65px -55px currentColor,
+        -25px -48px currentColor,
+        15px -58px currentColor,
+        55px -50px currentColor,
+        95px -45px currentColor,
+        -90px 45px currentColor,
+        -45px 55px currentColor,
+        40px 50px currentColor,
+        90px 45px currentColor;
+}
+
+
+/* Particle Animation */
+
+@keyframes particleBurst {
+    0% {
+        opacity: 0;
+        transform: scale(0.4);
+    }
+
+    25% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(1.4);
+    }
+}
+
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+    .reward-card::after {
+        animation: none !important;
+    }
+}
+
+/* Mountain travel and a stepped outcrop under the climber */
+/* Hide the initial layout until the server elevation has been applied. */
+.landscape:not(.positioned) { visibility: hidden; }
+.peaks, .cliff {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+/* 136 visible SVG units, with 64 extra above the base. */
+.peaks {
+    width: 100%;
+    height: calc(100% * 200 / 136);
+    object-fit: cover;
+    /* Keep the base horizon at 64 / 200 even when cover crops vertically. */
+    object-position: 65% 32%;
+    transform: translateY(calc(var(--progress) * 64 / 200 * 100%));
+}
+/* The cliff has a full extra viewport of rock above the starting view. */
+.cliff {
+    width: 12%;
+    height: 200%;
+    transform: translateY(calc(var(--progress) * 50%));
+}
+.flag {
+    position: absolute;
+    left: calc(12.8% - 1.45em);
+    width: 1.35em;
+    top: 3.175em;
+    opacity: clamp(0, (var(--progress) - .75) * 5, 1);
+}
+@media (max-width: 620px) {
+    .cliff { width: 6%; }
+    .flag { left: 0; }
+}
+
+.trail .route {
+    position: relative;
+    transform: translateY(var(--rise, 0px));
+    min-height: calc(9em + 7dvh);
+    padding-bottom: calc(1.6em + 7dvh);
+}
+
+.route::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 5.2em;
+    left: 0;
+    width: calc(12.8% + 3.4em);
+    height: 100%;
+    background: #456970;
+    border-top: .38em solid #d5e9ef;
+    clip-path: polygon(0 0,100% 0,100% 1em,93% 1em,93% 2em,86% 2em,
+                       86% 4em,78% 4em,78% 6em,70% 6em,70% 100%,0 100%);
+}
+
+.dock .advance {
+    justify-content: center;
+    min-height: 2.8em;
+}
+.advance button:disabled { visibility: hidden; }
+.feedback-message.invalid { --reward-color: #ff958b; color: #ffb5af; }
+.ascending .route img {
+    transform-origin: bottom center;
+    animation: stepUp .38s steps(3) infinite;
+}
+@keyframes stepUp {
+    50% { transform: translateY(-.32em) rotate(6deg); }
+}
+@media (max-width: 620px) {
+    .trail .route { padding-left: 6%; padding-right: 18%; }
+    .route::before { width: calc(6% + 3.4em); }
+    .reward-card { gap: .35em; padding: .65em; }
+    .reward-rarity { letter-spacing: 1px; font-size: 10px; }
+    .reward-meters { font-size: 18px; }
+    .dock .advance { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ascending .route img, .ascending .reward-card { animation: none; }
+}
+
+@media (max-height: 560px) and (min-width: 621px) {
+    .trail section { margin-top: 1em; padding-block: .8em; }
+    .trail .route { min-height: calc(8em + 7dvh); }
+}

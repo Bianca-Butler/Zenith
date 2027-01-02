@@ -180,8 +180,13 @@ img {
 
 .home-banner {
     width: 100%;
-    height: 240px;
+    aspect-ratio: 258 / 78;
     background-color: var(--alpine-200);
+    background-image: url("../images/home-banner.svg");
+    background-size: 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    image-rendering: pixelated;
 }
 
 
@@ -448,3 +453,14 @@ img {
     pointer-events: none;
     user-select: none;
 }
+/* Expedition and results navigation */
+.home-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 .8em;
+    color: #203c49;
+    font: bold 14px monospace;
+    text-decoration: none;
+}
+.home-link:is(:hover, :focus-visible) { background: #acd0d6; }

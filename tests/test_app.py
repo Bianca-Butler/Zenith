@@ -22,6 +22,14 @@ with patch.dict(os.environ, {
         gameFeedback, setGameFeedback, getGameFeedback, clearGameFeedback
     )
 
+
+def advanceFeedback(client, gameID):
+    return client.post("/next", data={
+        "gameID": gameID,
+        "questionNumber": getGameFeedback(gameID)["questionNumber"]
+    })
+
+
 class TestFlaskApplication(unittest.TestCase):
 
     def setUp(self):
@@ -287,6 +295,8 @@ class TestResultsTemplate(unittest.TestCase):
     def test_results_expedition_complete(self):
         html = self.renderResults()
 
+        self.assertIn('class="home-link" href="/"', html)
+        self.assertNotIn("exitDialog", html)
         self.assertIn("Expedition Complete!", html)
         self.assertNotIn("Summit Reached!", html)
 
@@ -570,7 +580,7 @@ class TestGameplayIntegration(unittest.TestCase):
         response = self.client.get("/")
         html = response.get_data(as_text=True)
 
-        self.assertIn('<form action="/start" method="POST">', html)
+        self.assertIn('<form class="start-form" action="/start" method="POST">', html)
         self.assertIn(
             '<button type="submit">Start Expedition</button>',
             html
@@ -857,7 +867,7 @@ class TestSubmissionIntegration(unittest.TestCase):
             html.count(
                 f'name="gameID" value="{self.gameID}"'
             ),
-            2
+            3  # Answer, skip and abandon
         )
 
         self.assertEqual(
@@ -938,6 +948,7 @@ class TestSubmissionIntegration(unittest.TestCase):
         self.client.post(
             "/submit", data=self.submissionData()
         )
+        advanceFeedback(self.client, self.gameID)
 
         self.client.post(
             "/skip", data=self.submissionData()
@@ -1102,6 +1113,7 @@ class TestSubmissionIntegration(unittest.TestCase):
             self.client.post(
                 "/skip", data=self.submissionData()
             )
+            advanceFeedback(self.client, self.gameID)
 
         self.assertTrue(self.game.isGameOver())
         self.assertFalse(self.game.isSummitReached())
@@ -1121,6 +1133,7 @@ class TestSubmissionIntegration(unittest.TestCase):
             self.client.post(
                 "/skip", data=self.submissionData()
             )
+            advanceFeedback(self.client, self.gameID)
 
         originalHistory = list(
             self.game.getResults().getAnswerHistory()
@@ -1137,6 +1150,29 @@ class TestSubmissionIntegration(unittest.TestCase):
             originalHistory
         )
         self.assertEqual(self.game.getPlayerElevation(), 0)
+
+    def test_concurrent_next_starts_only_one_timer(self):
+        data = self.submissionData()
+        self.client.post("/submit", data=data)
+        barrier = Barrier(2)
+
+        def advance():
+            client = app.test_client()
+            with client.session_transaction() as browserSession:
+                browserSession["gameID"] = self.gameID
+            barrier.wait(timeout=5)
+            return client.post("/next", data=data).location
+
+        with patch("app.resetQuestionTimer", wraps=resetQuestionTimer) as reset:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                requests = [executor.submit(advance) for _ in range(2)]
+                for response in requests:
+                    self.assertEqual(response.result(), "/game")
+            reset.assert_called_once_with(self.gameID)
+
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertTrue(hasQuestionTimer(self.gameID))
 
     def test_concurrent_answer_and_skip(self):
         data = self.submissionData()
@@ -1199,7 +1235,8 @@ class TestSubmissionIntegration(unittest.TestCase):
             )
 
             self.assertEqual(response.status_code, 302)
-            self.assertEqual(response.location, "/results" if index == len(answers) - 1 else "/game")
+            self.assertEqual(response.location, "/game")
+            advanceFeedback(self.client, self.gameID)
 
             self.assertEqual(
                 self.game.getPlayerElevation(),
@@ -1350,6 +1387,48 @@ class TestTimerIntegration(unittest.TestCase):
         self.advanceTime(45)
         self.assertEqual(getResponseTime(self.gameID), QUESTION_TIME_LIMIT)
 
+    def test_review_excludes_wait_and_blocks_future_submissions(self):
+        self.advanceTime(4)
+        self.submit()
+        self.advanceTime(300)
+        self.submit(answer="Theremin")
+        self.submit("/skip")
+        for _ in range(2):
+            html = self.client.get("/game").get_data(as_text=True)
+            self.assertIn("Question 1 of 10", html)
+            self.assertIn("Name a country in Europe.", html)
+            self.assertIn("Next Question", html)
+            self.assertNotIn('id="timer"', html)
+            self.assertNotIn('action="/submit"', html)
+            self.assertNotIn(self.game.getCurrentQuestion().getQuestionText(), html)
+            self.assertFalse(hasQuestionTimer(self.gameID))
+        advanceFeedback(self.client, self.gameID)
+        self.assertTimerReset()
+        self.assertEqual(self.game.getPlayerElevation(), 100)
+        self.assertEqual(getGameFeedback(self.gameID), {})
+        self.advanceTime(8)
+        self.submit("/skip")
+        self.assertEqual(self.game.getResults().getAverageResponseTime(), 6)
+
+    def test_next_requires_pending_matching_feedback(self):
+        self.assertEqual(self.client.get("/next").status_code, 405)
+        data = self.submissionData()
+        self.submit(answer="XYZ")
+        self.client.post("/next", data=data)
+        self.assertEqual(questionStartTimes[self.gameID], 1000)
+        self.submit("/skip")
+        for stale in ({}, dict(data, gameID="other"), dict(data, questionNumber=2)):
+            self.client.post("/next", data=stale)
+            self.assertFalse(hasQuestionTimer(self.gameID))
+        self.client.post("/next", data=data)
+        self.advanceTime(9)
+        self.client.post("/next", data=data)
+        self.assertEqual(getRemainingTime(self.gameID), QUESTION_TIME_LIMIT - 9)
+        self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.submit("/skip")
+        self.client.post("/next", data=data)
+        self.assertTrue(getGameFeedback(self.gameID)["pending"])
+
     def test_initial_timer_display(self):
         self.assertTimerDisplay(30)
 
@@ -1387,10 +1466,12 @@ class TestTimerIntegration(unittest.TestCase):
         self.assertEqual(self.game.getQuestionNumber(), 1)
         self.assertEqual(getRemainingTime(self.gameID), 25)
 
-    def test_accepted_answer_resets_timer(self):
+    def test_next_after_accepted_answer_resets_timer(self):
         self.advanceTime(10)
         self.submit()
         self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertFalse(hasQuestionTimer(self.gameID))
+        advanceFeedback(self.client, self.gameID)
         self.assertTimerReset()
 
     def test_accepted_answer_records_response_time(self):
@@ -1398,10 +1479,12 @@ class TestTimerIntegration(unittest.TestCase):
         self.submit()
         self.assertAlmostEqual(self.game.getResults().getAverageResponseTime(), 7.5)
 
-    def test_manual_skip_resets_timer(self):
+    def test_next_after_manual_skip_resets_timer(self):
         self.advanceTime(8)
         self.submit("/skip")
         self.assertEqual(self.game.getQuestionNumber(), 2)
+        self.assertFalse(hasQuestionTimer(self.gameID))
+        advanceFeedback(self.client, self.gameID)
         self.assertTimerReset()
 
     def test_manual_skip_records_response_time(self):
@@ -1446,14 +1529,17 @@ class TestTimerIntegration(unittest.TestCase):
         self.submit("/skip")
         self.assertEqual(self.game.getResults().getAverageResponseTime(), QUESTION_TIME_LIMIT)
 
-    def test_expiration_resets_next_question_timer(self):
+    def test_next_after_expiration_resets_timer(self):
         self.advanceTime(35)
         self.submit()
+        self.assertFalse(hasQuestionTimer(self.gameID))
+        advanceFeedback(self.client, self.gameID)
         self.assertTimerReset()
 
     def test_expiration_preserves_previous_elevation(self):
         self.advanceTime(5)
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         self.advanceTime(35)
         self.submit(answer="Theremin")
         self.assertEqual(self.game.getQuestionNumber(), 3)
@@ -1469,6 +1555,7 @@ class TestTimerIntegration(unittest.TestCase):
     def test_stale_submission_preserves_new_timer(self):
         self.advanceTime(5)
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         self.advanceTime(10)
         for route in ("/submit", "/skip"):
             self.submit(route, questionNumber=1)
@@ -1478,6 +1565,7 @@ class TestTimerIntegration(unittest.TestCase):
     def test_duplicate_expiration_does_not_skip_twice(self):
         self.advanceTime(35)
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         self.advanceTime(2)
         self.submit("/skip", questionNumber=1)
         self.assertExpired()
@@ -1486,6 +1574,7 @@ class TestTimerIntegration(unittest.TestCase):
     def test_stale_submission_cannot_skip_expired_question(self):
         self.advanceTime(5)
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         self.advanceTime(35)
         for route in ("/submit", "/skip"):
             self.submit(route, questionNumber=1)
@@ -1508,6 +1597,8 @@ class TestTimerIntegration(unittest.TestCase):
             gameIDB = browserSession["gameID"]
         self.advanceTime(10)
         self.submit()
+        self.assertFalse(hasQuestionTimer(self.gameID))
+        advanceFeedback(self.client, self.gameID)
         self.assertTimerReset()
         self.assertEqual(getRemainingTime(gameIDB), 20)
         self.assertEqual(questionStartTimes[gameIDB], 1000.0)
@@ -1525,6 +1616,7 @@ class TestTimerIntegration(unittest.TestCase):
         for _ in range(MAX_QUESTIONS):
             self.advanceTime(2)
             self.submit("/skip")
+            advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isGameOver())
         self.assertFalse(hasQuestionTimer(self.gameID))
 
@@ -1532,6 +1624,7 @@ class TestTimerIntegration(unittest.TestCase):
         for answer in ("France", "Theremin", "Astatine", "Goblin shark", "Modern pentathlon", "Rambutan"):
             self.advanceTime(2)
             self.submit(answer=answer)
+            advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isSummitReached())
         self.assertTrue(self.game.isGameOver())
         self.assertFalse(hasQuestionTimer(self.gameID))
@@ -1540,6 +1633,7 @@ class TestTimerIntegration(unittest.TestCase):
         for _ in range(MAX_QUESTIONS):
             self.advanceTime(35)
             self.submit()
+            advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isGameOver())
         self.assertFalse(hasQuestionTimer(self.gameID))
         self.assertEqual(self.game.getResults().getQuestionsSkipped(), MAX_QUESTIONS)
@@ -1547,6 +1641,7 @@ class TestTimerIntegration(unittest.TestCase):
     def test_completed_game_cannot_recreate_timer(self):
         for _ in range(MAX_QUESTIONS):
             self.submit("/skip")
+            advanceFeedback(self.client, self.gameID)
         for route in ("/submit", "/skip"):
             self.submit(route, questionNumber=0)
             self.assertFalse(hasQuestionTimer(self.gameID))
@@ -1602,6 +1697,69 @@ class TestFeedbackIntegration(unittest.TestCase):
                 "answer": "France"}
         data.update(overrides)
         return self.client.post(route, data=data, follow_redirects=True)
+
+    def test_home_dialog_during_question_and_feedback(self):
+        for route in (None, "/submit", "/skip"):
+            if route:
+                self.submit(route, answer="invalid")
+            html = self.html()
+            self.assertIn('id="openExit"', html)
+            self.assertIn('action="/abandon" method="POST"', html)
+            self.assertIn('type="button" id="cancelExit"', html)
+
+    def test_home_get_preserves_running_deadline(self):
+        self.currentTime += 5
+        self.client.get("/")
+        self.assertEqual(self.client.get("/abandon").status_code, 405)
+        self.assertEqual(getRemainingTime(self.gameID), QUESTION_TIME_LIMIT - 5)
+        self.assertIs(activeGames[self.gameID], self.game)
+
+    def test_abandon_removes_timer_and_session(self):
+        response = self.client.post("/abandon", data={"gameID": self.gameID})
+        self.assertEqual(response.location, "/")
+        self.assertNotIn(self.gameID, questionStartTimes)
+        self.assertNotIn(self.gameID, activeGames)
+        with self.client.session_transaction() as browserSession:
+            self.assertNotIn("gameID", browserSession)
+        self.assertEqual(self.client.get("/game").location, "/")
+
+    def test_abandon_pending_feedback(self):
+        self.submit()
+        self.assertTrue(gameFeedback[self.gameID]["pending"])
+        self.client.post("/abandon", data={"gameID": self.gameID})
+        self.assertNotIn(self.gameID, gameFeedback)
+        self.assertNotIn(self.gameID, activeGames)
+
+    def test_missing_and_stale_abandon_preserve_new_game(self):
+        self.client.post("/start")
+        newID = self.sessionID(self.client)
+        for data in ({}, {"gameID": self.gameID}):
+            self.client.post("/abandon", data=data)
+            self.assertEqual(self.sessionID(self.client), newID)
+            self.assertIn(newID, activeGames)
+            self.assertIn(newID, questionStartTimes)
+
+    def test_abandon_is_session_specific(self):
+        other = app.test_client()
+        other.post("/start")
+        otherID = self.sessionID(other)
+        other.post("/abandon", data={"gameID": self.gameID})
+        self.assertIn(otherID, activeGames)
+        self.assertIn(self.gameID, activeGames)
+        other.post("/abandon", data={"gameID": otherID})
+        self.assertNotIn(otherID, activeGames)
+        self.assertIs(activeGames[self.gameID], self.game)
+
+    def test_final_feedback_home_needs_no_confirmation(self):
+        for number in range(1, MAX_QUESTIONS + 1):
+            self.submit("/skip")
+            if number < MAX_QUESTIONS:
+                advanceFeedback(self.client, self.gameID)
+        self.assertIn('class="home-link" href="/"', self.html())
+        self.assertNotIn("exitDialog", self.html())
+        self.client.post("/abandon", data={"gameID": self.gameID})
+        self.assertIn(self.gameID, activeGames)
+        self.assertIn("View Results", self.html())
 
     def html(self, client=None):
         return (client or self.client).get("/game").get_data(as_text=True)
@@ -1660,7 +1818,9 @@ class TestFeedbackIntegration(unittest.TestCase):
         self.assertEqual(getGameFeedback(self.gameID), {
             "accepted": True, "message": "Answer accepted.",
             "rarity": "Common", "meters": 100, "elevation": 100,
-            "answer": "France"})
+            "answer": "France", "pending": True, "questionNumber": 1,
+            "questionText": "Name a country in Europe.",
+            "previousElevation": 0, "expired": False})
 
     def test_accepted_feedback_rendered(self):
         html = self.submit().get_data(as_text=True)
@@ -1747,6 +1907,7 @@ class TestFeedbackIntegration(unittest.TestCase):
 
     def test_invalid_replaces_accepted_feedback(self):
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         html = self.submit(answer="XYZ").get_data(as_text=True)
         self.assertIn("Answer not recognized. Try again.", html)
         self.assertNotIn("Answer accepted.", html)
@@ -1761,6 +1922,7 @@ class TestFeedbackIntegration(unittest.TestCase):
 
     def test_skip_replaces_accepted_feedback(self):
         self.submit()
+        advanceFeedback(self.client, self.gameID)
         html = self.submit("/skip").get_data(as_text=True)
         self.assertIn("Question skipped.", html)
         self.assertNoReward(html)
@@ -1832,6 +1994,8 @@ class TestFeedbackIntegration(unittest.TestCase):
     def test_final_skip_feedback_retained(self):
         for _ in range(MAX_QUESTIONS):
             self.submit("/skip")
+            if not self.game.isGameOver():
+                advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isGameOver())
         self.assertEqual(getGameFeedback(self.gameID)["message"], "Question skipped.")
         original = getGameFeedback(self.gameID).copy()
@@ -1842,12 +2006,16 @@ class TestFeedbackIntegration(unittest.TestCase):
         for _ in range(MAX_QUESTIONS):
             self.currentTime += QUESTION_TIME_LIMIT
             self.submit("/skip")
+            if not self.game.isGameOver():
+                advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isGameOver())
         self.assertEqual(getGameFeedback(self.gameID)["message"], "Time's up!")
 
     def test_summit_feedback_reports_actual_capped_gain(self):
         for answer in ("France", "Theremin", "Astatine", "Goblin shark", "Modern pentathlon", "Rambutan"):
             self.submit(answer=answer)
+            if not self.game.isGameOver():
+                advanceFeedback(self.client, self.gameID)
         self.assertTrue(self.game.isSummitReached())
         feedback = getGameFeedback(self.gameID)
         self.assertEqual(feedback["answer"], "Rambutan")
@@ -1879,11 +2047,27 @@ class TestExpeditionResultsIntegration(unittest.TestCase):
 
     def submit(self, route="/skip", answer="", seconds=2):
         self.currentTime += seconds
-        return self.client.post(route, data={
+        response = self.client.post(route, data={
             "gameID": self.gameID,
             "questionNumber": self.game.getQuestionNumber(),
             "answer": answer
         })
+        self.assertRedirect(response, "/game")
+        if self.game.isGameOver():
+            html = self.client.get("/game").get_data(as_text=True)
+            self.assertIn("View Results", html)
+            feedback = getGameFeedback(self.gameID)
+            self.assertIn(feedback["questionText"], html)
+            if feedback.get("accepted"):
+                self.assertIn("Answer: " + answer, html)
+                self.assertIn(f'+{feedback["meters"]} m', html)
+            elif feedback["expired"]:
+                self.assertIn("Time&#39;s up!", html)
+            else:
+                self.assertIn("Question skipped.", html)
+            self.assertNotIn('id="timer"', html)
+            self.assertRedirect(self.client.get("/results"), "/game")
+        return advanceFeedback(self.client, self.gameID)
 
     def finish(self, count=MAX_QUESTIONS):
         for _ in range(count):
@@ -1956,6 +2140,8 @@ class TestExpeditionResultsIntegration(unittest.TestCase):
     def test_all_skipped_results(self):
         self.finish()
         html = self.resultsHTML()
+        self.assertIn('class="home-link" href="/"', html)
+        self.assertNotIn("exitDialog", html)
         self.assertIn("Expedition Complete!", html)
         self.assertNotIn("Summit Reached!", html)
         self.assertIn("Final Elevation: 0 / 2500 m", html)
@@ -2044,6 +2230,7 @@ class TestExpeditionResultsIntegration(unittest.TestCase):
         self.finish(MAX_QUESTIONS - 1)
         data = {"gameID": self.gameID, "questionNumber": MAX_QUESTIONS, "answer": "Kakapo"}
         self.client.post("/submit", data=data)
+        advanceFeedback(self.client, self.gameID)
         original = self.resultsHTML()
         history = list(self.game.getResults().getAnswerHistory())
         feedback = getGameFeedback(self.gameID).copy()
@@ -2077,6 +2264,7 @@ class TestExpeditionResultsIntegration(unittest.TestCase):
         self.assertRedirect(other.get("/results"), "/game")
         for number in range(1, MAX_QUESTIONS + 1):
             other.post("/skip", data={"gameID": otherID, "questionNumber": number})
+            advanceFeedback(other, otherID)
         html = other.get("/results").get_data(as_text=True)
         self.assertIn("Final Elevation: 0 / 2500 m", html)
         self.assertNotIn("Answer: Rambutan", html)

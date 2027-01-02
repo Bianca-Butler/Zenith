@@ -1,92 +1,115 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Zenith - Expedition</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/expedition.css') }}">
     <script src="{{ url_for('static', filename='js/game.js') }}" defer></script>
 </head>
-
-<body class="game-page">
-    <main class="expedition">
-
-        <!-- Mountain Environment -->
-        <div class="mountain-environment" aria-hidden="true"></div>
-
-        <!-- Heads-Up Display -->
-        <header class="game-hud">
-            <div class="current-elevation">
-                <p>Elevation</p>
-                <p><span id="elevation">{{ elevation }}</span> m</p>
+<body class="trail">
+<main>
+    <div class="landscape" data-previous="{{ previousElevation if pending else elevation }}">
+        <img class="peaks" src="{{ url_for('static', filename='images/ascent.svg') }}" alt="">
+        <img class="cliff" src="{{ url_for('static', filename='images/cliff.svg') }}" alt="">
+        <header>
+            <div>Elevation<strong><span id="elevation">{{ elevation }}</span>m</strong></div>
+            <div class="progress">
+                <div aria-hidden="true">
+                    {% for n in range(1, maxQuestions + 1) %}
+                    <i class="{{ 'filled' if n <= questionNumber else '' }}"></i>
+                    {% endfor %}
+                </div>
+                Question {{ questionNumber }} / {{ maxQuestions }}
             </div>
-
-            <div class="question-progress">
-                <h1>Question {{ questionNumber }} of {{ maxQuestions }}</h1>
-            </div>
-
-            <div class="summit-target">
-                <p>Summit</p>
-                <p><span id="mountainHeight">{{ mountainHeight }}</span> m</p>
-            </div>
+            <div>Summit<strong><span id="mountainHeight">{{ mountainHeight }}</span>m</strong></div>
         </header>
-
-        <!-- Question Panel -->
-        <section class="question-panel">
+        <section>
+            <h1>Question {{ questionNumber }} of {{ maxQuestions }}</h1>
             <h2>{{ questionText }}</h2>
+            <p>Rarer answers climb higher.</p>
         </section>
+        <!-- Climber and Answer Feedback -->
+        <div class="route">
+            <svg class="flag" viewBox="0 0 16 24" aria-hidden="true" shape-rendering="crispEdges">
+                <path fill="#243f46" d="M2 0h2v24H2z"/>
+                <path fill="#ce5738" d="M4 1h11v2h-2v2h-2v1h2v2h2v2H4z"/>
+                <path fill="#ffbd70" d="M4 1h11v2H4z"/>
+            </svg>
+            <img src="{{ url_for('static', filename='images/climber.svg') }}" alt="">
 
-        <!-- Player Character -->
-        <div class="explorer-stage" aria-hidden="true">
-            <img
-                class="explorer pixel-art"
-                src="{{ url_for('static', filename='images/characters/explorer-idle.png') }}"
-                alt=""
-            >
-        </div>
-
-        <!-- Elevation Indicator -->
-        <div class="elevation-ruler" aria-hidden="true"></div>
-
-        <!-- Gameplay Controls -->
-        <section class="game-controls">
-
-            <div class="timer-panel">
-                <p>Time Remaining: <span id="timer">{{ timeRemaining }}</span> seconds</p>
-            </div>
-
-            <form class="answer-form" action="/submit" method="POST">
-                <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
-                <input type="hidden" name="gameID" value="{{ gameID }}">
-
-                <label for="answer">Your Answer:</label>
-                <input type="text" id="answer" name="answer" placeholder="Enter your answer">
-
-                <button type="submit">Submit Answer</button>
-            </form>
-
-            <form class="skip-form" id="skipForm" action="{{ url_for('skipQuestion') }}" method="POST">
-                <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
-                <input type="hidden" name="gameID" value="{{ gameID }}">
-
-                <button type="submit">Skip Question</button>
-            </form>
-
-            <!-- Answer Feedback -->
-            <div id="feedback" class="game-feedback" aria-live="polite">
+            <div id="feedback" class="answer-feedback" aria-live="polite">
                 {% if message %}
-                    <p>{{ message }}</p>
                     {% if accepted %}
-                        <p>Answer: {{ answer }}</p>
-                        <p>Rarity: {{ rarity }}</p>
-                        <p>Elevation gained: {{ meters }} m</p>
+                        <div class="reward-card {{ rarity|lower }}">
+                            <div class="reward-details">
+                                <span class="sr">{{ message }} Answer: {{ answer }}. Rarity: {{ rarity }}. Elevation gained: {{ meters }} m</span>
+                                <span class="reward-rarity" aria-hidden="true">&#9733; {{ rarity }}</span>
+                                <strong class="reward-answer" aria-hidden="true">{{ answer }}</strong>
+                            </div>
+
+                            <span class="reward-meters" aria-hidden="true">+{{ meters }} m</span>
+                        </div>
+                    {% else %}
+                        <div class="feedback-message{{ ' invalid' if not pending else '' }}">
+                            {{ message }}
+                        </div>
                     {% endif %}
                 {% endif %}
             </div>
-
-        </section>
-
-    </main>
+        </div>
+        <aside aria-hidden="true">
+            {% for step in range(6) %}
+                <span>{{ (mountainHeight * step / 5)|round|int }}m</span>
+            {% endfor %}
+            <b id="elevation-marker" data-elevation="{{ elevation }}" data-mountain-height="{{ mountainHeight }}"></b>
+        </aside>
+    </div>
+    <div class="dock">
+        {% if pending %}
+        <form action="{{ url_for('nextQuestion') }}" method="POST" class="advance">
+            <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
+            <input type="hidden" name="gameID" value="{{ gameID }}">
+            <button type="submit">{{ 'View Results' if finished else 'Next Question' }}</button>
+        </form>
+        {% else %}
+        <div class="clock" data-seconds="{{ remainingSeconds }}"><span id="timer">{{ timeRemaining }}</span><span class="sr"> seconds remaining</span></div>
+        <form action="/submit" method="POST">
+            <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
+            <input type="hidden" name="gameID" value="{{ gameID }}">
+            <label class="sr" for="answer">Your Answer</label>
+            <input type="text" id="answer" name="answer" placeholder="Enter answer" autocomplete="off">
+            <button type="submit" aria-label="Climb - Submit Answer">Climb</button>
+        </form>
+        <form id="skipForm" action="{{ url_for('skipQuestion') }}" method="POST">
+            <input type="hidden" name="questionNumber" value="{{ questionNumber }}">
+            <input type="hidden" name="gameID" value="{{ gameID }}">
+            <button type="submit" aria-label="Skip Question">Skip</button>
+        </form>
+        {% endif %}
+    </div>
+    <footer>
+        <nav aria-label="Expedition">
+            {% if finished %}
+            <a class="home-link" href="{{ url_for('home') }}">&#8592; Home</a>
+            {% else %}
+            <button class="home-link" type="button" aria-haspopup="dialog" id="openExit">&#8592; Home</button>
+            {% endif %}
+        </nav>
+        Reach {{ "{:,}".format(mountainHeight) }} m in {{ maxQuestions }} questions.
+    </footer>
+</main>
+{% if not finished %}
+<dialog id="exitDialog" aria-labelledby="exitTitle" aria-describedby="exitDescription">
+    <h2 id="exitTitle">Leave Expedition?</h2>
+    <p id="exitDescription">Your current expedition will end if you return home.</p>
+    <form action="{{ url_for('abandonExpedition') }}" method="POST">
+        <input type="hidden" name="gameID" value="{{ gameID }}">
+        <button type="button" id="cancelExit" autofocus>Continue Climbing</button>
+        <button type="submit">Return Home</button>
+    </form>
+</dialog>
+{% endif %}
 </body>
 </html>
